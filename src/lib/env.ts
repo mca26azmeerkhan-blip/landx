@@ -30,6 +30,49 @@ function readPublicEnvString(rawValue: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+type SupabaseKeyInspection =
+  | { kind: 'public' }
+  | { kind: 'secret' }
+  | { kind: 'invalid' };
+
+/**
+ * Supabase's legacy anon/service-role keys are JWTs. Decode the role claim so
+ * a service-role key cannot slip through just because its claim is encoded.
+ */
+export function inspectSupabasePublicKey(rawValue: unknown): SupabaseKeyInspection {
+  const value = readPublicEnvString(rawValue);
+  if (!value) return { kind: 'invalid' };
+
+  if (value.toLowerCase().startsWith('sb_secret_')) {
+    return { kind: 'secret' };
+  }
+
+  if (value.startsWith('sb_publishable_')) {
+    return /^sb_publishable_[A-Za-z0-9_-]+$/.test(value)
+      ? { kind: 'public' }
+      : { kind: 'invalid' };
+  }
+
+  const segments = value.split('.');
+  if (segments.length !== 3) return { kind: 'invalid' };
+
+  try {
+    const normalizedPayload = segments[1]!.replace(/-/g, '+').replace(/_/g, '/');
+    const paddedPayload = normalizedPayload.padEnd(
+      normalizedPayload.length + ((4 - (normalizedPayload.length % 4)) % 4),
+      '='
+    );
+    const payloadBytes = Uint8Array.from(atob(paddedPayload), (char) => char.charCodeAt(0));
+    const payload = JSON.parse(new TextDecoder().decode(payloadBytes)) as { role?: unknown };
+
+    if (payload.role === 'service_role') return { kind: 'secret' };
+    if (payload.role === 'anon') return { kind: 'public' };
+    return { kind: 'invalid' };
+  } catch {
+    return { kind: 'invalid' };
+  }
+}
+
 /**
  * Checks only public VITE_* client configuration.
  * Supports VITE_SUPABASE_ANON_KEY or VITE_SUPABASE_PUBLISHABLE_KEY.
@@ -47,11 +90,13 @@ export function getEnvConfigStatus(): EnvConfigStatus {
   const anonKey = readPublicEnvString(rawAnonKey);
   const pubKey = readPublicEnvString(rawPubKey);
   const effectiveKey = anonKey ?? pubKey;
-  const keySource = anonKey
+  const candidateKeySource = anonKey
     ? 'VITE_SUPABASE_ANON_KEY'
     : pubKey
       ? 'VITE_SUPABASE_PUBLISHABLE_KEY'
       : null;
+  const keyInspection = inspectSupabasePublicKey(effectiveKey);
+  const keySource = keyInspection.kind === 'public' ? candidateKeySource : null;
 
   const mapStyleUrl = normalizeUrl(rawMapStyle);
 
@@ -65,20 +110,18 @@ export function getEnvConfigStatus(): EnvConfigStatus {
     );
   }
 
-  let suspiciousSecretDetected = false;
-  if (
-    effectiveKey &&
-    (effectiveKey.toLowerCase().includes('service_role') ||
-      effectiveKey.startsWith('sb_secret_'))
-  ) {
-    suspiciousSecretDetected = true;
+  if (effectiveKey && keyInspection.kind === 'secret') {
     warnings.push(
-      'Blocked secret key pattern in frontend env vars: service_role / sb_secret keys must never be exposed in browser code.'
+      'Blocked a Supabase secret key in frontend env vars: service_role / sb_secret keys must never be exposed in browser code.'
+    );
+  } else if (effectiveKey && keyInspection.kind === 'invalid') {
+    warnings.push(
+      'The Supabase key is not a recognized public anon JWT or sb_publishable key.'
     );
   }
 
   const isSupabaseConfigured =
-    Boolean(supabaseUrl) && Boolean(effectiveKey) && !suspiciousSecretDetected;
+    Boolean(supabaseUrl) && keyInspection.kind === 'public';
 
   let supabaseHostPreview: string | null = null;
   if (supabaseUrl) {
@@ -94,8 +137,8 @@ export function getEnvConfigStatus(): EnvConfigStatus {
 
   return {
     supabaseUrl,
-    supabaseAnonKey: suspiciousSecretDetected ? null : effectiveKey,
-    keySource: suspiciousSecretDetected ? null : keySource,
+    supabaseAnonKey: keyInspection.kind === 'public' ? effectiveKey : null,
+    keySource,
     mapStyleUrl,
     appMode,
     isSupabaseConfigured,

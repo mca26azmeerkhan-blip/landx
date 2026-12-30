@@ -60,7 +60,7 @@ export function getBackendAvailability(): BackendAvailability {
       hostPreview: null,
       keySource: null,
       statusMessage:
-        'Supabase credentials not configured (.env.local missing). Offline Demo Showcase Mode is active; database writes require live Supabase Auth.',
+        'Supabase is not configured with a valid public URL and key. Offline Demo Showcase Mode is active; database writes require live Supabase Auth.',
       warnings: env.configWarnings,
     };
   }

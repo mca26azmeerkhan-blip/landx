@@ -60,11 +60,13 @@ ON CONFLICT (user_id, role) DO UPDATE SET revoked_at = NULL;
 ## 5. Run Live Connection & RLS Security Verification
 
 1. Start the app (`npm run dev`) and click **Test Live Supabase Connection** on `/settings`.
-2. Run the automated live RLS probe:
+2. Run the automated live RLS probe. Without account credentials it checks public schema access and anonymous isolation only:
    ```bash
    node scripts/verify-supabase-rls.mjs
    ```
-   To also verify cross-user RLS restrictions and block of `user_roles` self-escalation:
+   For authenticated checks, provide two existing dedicated test accounts through the process environment. The script attempts User A admin-role self-escalation and creates then removes one temporary User B watchlist row while checking cross-user read/write isolation. It does not create auth users.
+
    ```bash
    TEST_USER_A_EMAIL="buyer@example.com" TEST_USER_A_PASSWORD="your-password" node scripts/verify-supabase-rls.mjs
    ```
+   To run the cross-user checks too, add `TEST_USER_B_EMAIL` and `TEST_USER_B_PASSWORD`. Use dedicated test accounts, not production admin accounts. Keep passwords in your local shell environment and do not send them in chat.
