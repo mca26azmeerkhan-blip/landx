@@ -7,7 +7,7 @@ Because `.env.local` and live Supabase credentials are not present in the reposi
 ## 1. Create Supabase Project & Enable Extensions
 
 1. Create a new project in [Supabase Dashboard](https://supabase.com/dashboard).
-2. Open **SQL Editor** and run the ordered migrations in `supabase/migrations/` from `0001` through `0009` in sequence:
+2. Open **SQL Editor** and run the ordered migrations in `supabase/migrations/` from `0001` through `0012` in sequence:
    1. `supabase/migrations/0001_extensions_and_enums.sql`
    2. `supabase/migrations/0002_geographical_hierarchy_and_kurla_seed.sql`
    3. `supabase/migrations/0003_buildings_projects_and_listings.sql`
@@ -17,13 +17,32 @@ Because `.env.local` and live Supabase credentials are not present in the reposi
    7. `supabase/migrations/0007_marketplace_documents_enquiries_and_workspace.sql`
    8. `supabase/migrations/0008_seed_sources_and_kurla_reference_records.sql`
    9. `supabase/migrations/0009_phase3_rls_and_storage_policies.sql`
+   10. `supabase/migrations/0010_mmr_urban_local_bodies.sql`
+   11. `supabase/migrations/0011_rbi_city_hpi_review_queue.sql`
+   12. `supabase/migrations/0012_guard_market_observation_source_units.sql`
 
-For a project that already has migrations `0001`–`0010`, apply only
-`supabase/migrations/0011_rbi_city_hpi_review_queue.sql`. It adds two pending
-city-level RBI HPI review records (Mumbai and Thane, Q2 FY 2026–27), a separate
-verified HPI view, and an admin-only review RPC. These values are index points,
-not rupee-per-square-foot observations. Confirm the primary RBI DBIE series
-before approving them; the rows are intentionally staged as pending.
+For a project that already has migrations `0001`–`0010`, apply `0011` and then
+`0012`. If `0011` was already applied, apply only `0012`. Migration `0011` adds
+two pending city-level RBI HPI review records (Mumbai and Thane, Q2 FY 2026–27),
+a separate verified HPI view, and an admin-only review RPC. These values are
+index points, not rupee-per-square-foot observations. Migration `0012` prevents
+index and non-price sources from entering the ₹/sq ft table and requires source
+evidence for new market observations.
+
+The SQL Editor message **“Success. No rows returned”** is normal after a
+migration or `INSERT` that has no `RETURNING` clause. It does not confirm that
+the inserted rows are visible in the verified view. Check the HPI review table
+directly:
+
+```sql
+SELECT geography_label, fiscal_year, quarter, index_value, verification_status
+FROM public.housing_price_index_observations
+ORDER BY geography_label;
+```
+
+The two RBI rows should say `pending`. They will not appear in
+`v_verified_housing_price_index_observations` until an admin verifies the exact
+city series in RBI DBIE and approves them in the admin HPI queue.
 
 ---
 
@@ -52,7 +71,9 @@ VITE_SUPABASE_ANON_KEY=YOUR-PUBLIC-ANON-OR-PUBLISHABLE-KEY
 
 ## 4. Provision Your First Admin User (Server-Side Only)
 
-New users register with `buyer_investor` only and **cannot** promote themselves in the UI. After registering your admin email via `/register`, promote that account inside **Supabase SQL Editor**:
+Register the admin email at `/register` with a unique, strong password. New users
+start with `buyer_investor` and **cannot** promote themselves in the UI. After
+registration, promote the account inside **Supabase SQL Editor**:
 
 ```sql
 INSERT INTO public.user_roles (user_id, role)
@@ -61,6 +82,10 @@ FROM auth.users
 WHERE email = 'your-admin-email@example.com'
 ON CONFLICT (user_id, role) DO UPDATE SET revoked_at = NULL;
 ```
+
+Do not use a password pasted into a chat or commit it to the repository. If a
+password has been shared, reset it in Supabase Auth before signing in. The role
+grant above uses only the registered email; it does not set or reveal a password.
 
 ---
 
@@ -77,3 +102,6 @@ ON CONFLICT (user_id, role) DO UPDATE SET revoked_at = NULL;
    TEST_USER_A_EMAIL="buyer@example.com" TEST_USER_A_PASSWORD="your-password" node scripts/verify-supabase-rls.mjs
    ```
    To run the cross-user checks too, add `TEST_USER_B_EMAIL` and `TEST_USER_B_PASSWORD`. Use dedicated test accounts, not production admin accounts. Keep passwords in your local shell environment and do not send them in chat.
+
+For the source collection, approval rules, and what LANDX can calculate from the
+available data, see [`MMR_DATA_OPERATIONS.md`](./MMR_DATA_OPERATIONS.md).

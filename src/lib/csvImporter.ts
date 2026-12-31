@@ -33,6 +33,25 @@ const VALID_LEVELS = new Set<LocationLevel>([
   'parcel',
 ]);
 const VALID_CONFIDENCE = new Set<ConfidenceLevel>(['High', 'Medium', 'Low', 'Insufficient']);
+const PRICE_TYPES_BY_SOURCE: Record<string, readonly PriceType[]> = {
+  IGR_EASR: ['government_reference'],
+  LICENSED_PROVIDERS: ['transaction', 'asking', 'rental'],
+  OWNER_BUILDER_PORTAL: ['asking', 'rental'],
+};
+
+export function getMarketObservationSourceError(sourceCode: string, priceType: PriceType): string | null {
+  if (PRICE_TYPES_BY_SOURCE[sourceCode]?.includes(priceType)) return null;
+  return sourceCode === 'RBI_HPI' || sourceCode === 'NHB_RESIDEX'
+    ? `${sourceCode} contains index points, not ₹/sq ft. Use the separate HPI review queue.`
+    : `${sourceCode} is not a source for ${priceType} ₹/sq ft observations. Choose a source that directly supports this price type.`;
+}
+
+export function getLocalIsoDate(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 const REQUIRED_HEADERS = [
   'observation_date',
@@ -141,7 +160,7 @@ export function parseMarketObservationCsv(
   const accepted: MarketObservationRecord[] = [];
   const errors: CsvImportValidationError[] = [];
   let duplicateCount = 0;
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getLocalIsoDate();
 
   for (let rowIdx = 1; rowIdx < rawLines.length; rowIdx += 1) {
     const rawRow = rawLines[rowIdx]!;
@@ -168,6 +187,15 @@ export function parseMarketObservationCsv(
       errors.push({
         rowNumber: rowIdx + 1,
         message: `Invalid observation_date "${observationDate}" (expected YYYY-MM-DD).`,
+        rawRow,
+      });
+      continue;
+    }
+
+    if (observationDate > todayIso) {
+      errors.push({
+        rowNumber: rowIdx + 1,
+        message: `observation_date ${observationDate} is in the future. Enter the date shown by the source.`,
         rawRow,
       });
       continue;
@@ -242,6 +270,25 @@ export function parseMarketObservationCsv(
       errors.push({
         rowNumber: rowIdx + 1,
         message: `Unknown source_code "${sourceCode}".`,
+        rawRow,
+      });
+      continue;
+    }
+
+    const sourceError = getMarketObservationSourceError(sourceCode, priceType);
+    if (sourceError) {
+      errors.push({
+        rowNumber: rowIdx + 1,
+        message: sourceError,
+        rawRow,
+      });
+      continue;
+    }
+
+    if (notes.trim().length < 12) {
+      errors.push({
+        rowNumber: rowIdx + 1,
+        message: 'Add source evidence in notes (report/table, deed reference, or source URL; at least 12 characters).',
         rawRow,
       });
       continue;

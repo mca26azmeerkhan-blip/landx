@@ -118,7 +118,9 @@ export function LocalityIntelligencePage() {
   );
   const roads = KURLA_VERIFIED_ROADS.filter((r) => r.subLocalitySlug === locality.slug);
   const pois = KURLA_CONNECTIVITY_POIS.filter((p) => p.subLocalitySlug === locality.slug);
-  const localityListings = DEMO_LISTINGS.filter((l) => l.localitySlug === locality.slug);
+  const localityListings = showDemoShowcase
+    ? DEMO_LISTINGS.filter((l) => l.localitySlug === locality.slug)
+    : [];
 
   const grossYieldPct = computeGrossRentalYieldPct(
     rentalSeries?.latestValue ?? null,
@@ -402,7 +404,9 @@ export function LocalityIntelligencePage() {
           <div>
             <CardTitle>Property Listings in {locality.name}</CardTitle>
             <CardDescription>
-              Showcase demo listings for {locality.name}; approximate locations protect seller privacy.
+              {showDemoShowcase
+                ? `Synthetic showcase listings for ${locality.name}; these are not active market offers.`
+                : `Approved live database listings for ${locality.name}. Demo listings are hidden.`}
             </CardDescription>
           </div>
           <Link to="/marketplace" className="text-xs font-medium text-info hover:underline">
@@ -413,8 +417,8 @@ export function LocalityIntelligencePage() {
           {localityListings.length === 0 ? (
             <EmptyState
               compact
-              title={`No listings published for ${locality.name}`}
-              description="Submit and verify owner or builder listings in Phase 10."
+              title={`No live listings published for ${locality.name}`}
+              description="Approved database listings will appear here. Turn on demo showcase only to preview synthetic examples."
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

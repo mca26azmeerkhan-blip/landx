@@ -1,6 +1,10 @@
 import { useState, type ChangeEvent } from 'react';
-import { Check, CheckCircle2, FileSpreadsheet, Plus, Upload, X } from 'lucide-react';
-import { SAMPLE_OBSERVATION_CSV_TEMPLATE } from '@/lib/csvImporter';
+import { Check, FileSpreadsheet, Plus, Upload, X } from 'lucide-react';
+import {
+  getLocalIsoDate,
+  getMarketObservationSourceError,
+  SAMPLE_OBSERVATION_CSV_TEMPLATE,
+} from '@/lib/csvImporter';
 import { formatInr } from '@/lib/formatters';
 import { PRICE_TYPE_LABELS } from '@/lib/marketGuards';
 import { useMarketObservations } from '@/hooks/useMarketObservations';
@@ -31,7 +35,6 @@ export function AdminCsvImportPanel() {
     submitManualObservation,
     approveObservation,
     rejectObservation,
-    approveAllPending,
   } = useMarketObservations();
   const { pushToast } = useToast();
 
@@ -47,9 +50,10 @@ export function AdminCsvImportPanel() {
   );
   const [manualAreaBasis, setManualAreaBasis] = useState<AreaBasis>('carpet');
   const [manualSourceCode, setManualSourceCode] = useState('IGR_EASR');
-  const [manualDate, setManualDate] = useState('2025-12-31');
+  const [manualDate, setManualDate] = useState(() => getLocalIsoDate());
   const [manualRate, setManualRate] = useState('');
   const [manualRent, setManualRent] = useState('');
+  const [manualNotes, setManualNotes] = useState('');
   const [manualConfidence, setManualConfidence] = useState<ConfidenceLevel>('Medium');
 
   const observationNodes = [
@@ -130,7 +134,7 @@ export function AdminCsvImportPanel() {
       monthlyRentPerSqftInr: manualRent ? Number(manualRent) : null,
       sampleCount: 1,
       confidence: manualConfidence,
-      notes: 'Manual admin observation entry',
+      notes: manualNotes.trim(),
     });
 
     pushToast({
@@ -142,6 +146,7 @@ export function AdminCsvImportPanel() {
     if (res.ok) {
       setManualRate('');
       setManualRent('');
+      setManualNotes('');
     }
   };
 
@@ -153,7 +158,7 @@ export function AdminCsvImportPanel() {
             <div>
               <CardTitle>Admin CSV Observation Importer</CardTitle>
               <CardDescription>
-                Import source-backed observations for supported MMR areas, one source per file. Synthetic demo rows are blocked; names alone do not create market data.
+                Import source-backed observations for supported MMR areas, one source per file. Source type, units, future dates, and citations are checked before staging.
               </CardDescription>
             </div>
             <FileSpreadsheet className="h-4 w-4 text-positive" aria-hidden="true" />
@@ -229,9 +234,9 @@ export function AdminCsvImportPanel() {
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Manual Verified Observation Entry</CardTitle>
+              <CardTitle>Manual Source-Backed Observation</CardTitle>
               <CardDescription>
-                Stage single verified observations for Kurla East, Kurla West, or neighbourhoods.
+                Stage a row for review. Add the exact report, deed reference, or public source URL; index-only RBI/NHB data belongs in the HPI queue.
               </CardDescription>
             </div>
             <Plus className="h-4 w-4 text-info" aria-hidden="true" />
@@ -259,9 +264,14 @@ export function AdminCsvImportPanel() {
                 <Select
                   label="Price Type (Separated)"
                   value={manualPriceType}
-                  onChange={(e) =>
-                    setManualPriceType(e.target.value as Exclude<PriceType, 'synthetic_demo'>)
-                  }
+                  onChange={(e) => {
+                    const nextType = e.target.value as Exclude<PriceType, 'synthetic_demo'>;
+                    setManualPriceType(nextType);
+                    const firstAllowedSource = DATA_SOURCES_CATALOG.find(
+                      (source) => !getMarketObservationSourceError(source.code, nextType)
+                    );
+                    if (firstAllowedSource) setManualSourceCode(firstAllowedSource.code);
+                  }}
                   options={[
                     { value: 'transaction', label: 'Registered Transaction' },
                     { value: 'asking', label: 'Asking Price' },
@@ -273,7 +283,9 @@ export function AdminCsvImportPanel() {
                   label="Source Provenance"
                   value={manualSourceCode}
                   onChange={(e) => setManualSourceCode(e.target.value)}
-                  options={DATA_SOURCES_CATALOG.map((s) => ({ value: s.code, label: s.code }))}
+                  options={DATA_SOURCES_CATALOG.filter(
+                    (source) => !getMarketObservationSourceError(source.code, manualPriceType)
+                  ).map((s) => ({ value: s.code, label: s.code }))}
                 />
                 <Select
                   label="Area Basis"
@@ -307,6 +319,22 @@ export function AdminCsvImportPanel() {
                   placeholder="Optional if capital rate provided"
                   value={manualRent}
                   onChange={(e) => setManualRent(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="manual-observation-source-evidence" className="block text-xs font-medium text-text-secondary">
+                  Source evidence / citation
+                </label>
+                <textarea
+                  id="manual-observation-source-evidence"
+                  required
+                  minLength={12}
+                  rows={2}
+                  value={manualNotes}
+                  onChange={(e) => setManualNotes(e.target.value)}
+                  placeholder="Official report or table, date/page, and source URL"
+                  className="w-full rounded-lg border border-border-strong bg-canvas p-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-info"
                 />
               </div>
 
@@ -344,23 +372,6 @@ export function AdminCsvImportPanel() {
               Approving staged observations populates segregated Kurla East &amp; West analytical series immediately.
             </CardDescription>
           </div>
-          {pendingObservations.length > 0 ? (
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={async () => {
-                const count = await approveAllPending();
-                pushToast({
-                  title: `Approved ${count} observation(s)`,
-                  description: 'Live Kurla charts updated with verified provenance.',
-                  variant: 'success',
-                });
-              }}
-              leftIcon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
-            >
-              Approve All Pending
-            </Button>
-          ) : null}
         </CardHeader>
 
         <CardContent>
@@ -387,6 +398,11 @@ export function AdminCsvImportPanel() {
                       {obs.pricePerSqftInr ? `${formatInr(obs.pricePerSqftInr)}/sq ft` : ''}{' '}
                       {obs.monthlyRentPerSqftInr ? `Rent ${formatInr(obs.monthlyRentPerSqftInr)}/sq ft` : ''}
                     </p>
+                    {obs.notes ? (
+                      <p className="max-w-3xl break-words text-[11px] text-text-secondary">
+                        Evidence: {obs.notes}
+                      </p>
+                    ) : null}
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">

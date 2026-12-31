@@ -29,7 +29,7 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     { path: '/calculator', heading: /Investment Calculator/i },
     { path: '/compare', heading: /Property Comparison/i },
     { path: '/intelligence', heading: /Investment Intelligence Scanner/i },
-    { path: '/map', heading: /Map Explorer — Kurla East & West Pilot/i },
+    { path: '/map', heading: /Map Explorer — Kurla East & West/i },
     { path: '/owner', heading: /Owner Portal/i },
     { path: '/builder', heading: /Builder Portal/i },
     { path: '/investor', heading: /Investor Dashboard/i },
@@ -52,6 +52,19 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     expect(screen.getByText('No verified live observations yet')).toBeInTheDocument();
     expect(screen.getByText(/19 urban local bodies/)).toBeInTheDocument();
     expect(screen.queryByText('118.4')).not.toBeInTheDocument();
+  });
+
+  it('hides synthetic project unit links until the demo showcase is explicitly enabled', () => {
+    renderAtRoute('/market-overview');
+    expect(screen.queryByText(/Demo Unit/)).not.toBeInTheDocument();
+  });
+
+  it('keeps demo map pins opt-in', () => {
+    renderAtRoute('/map');
+    expect(screen.getByRole('button', { name: 'Show demo listings' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
   });
 
   it('returns Kurla East, Kurla West, neighbourhoods, and projects when searching "Kurla"', async () => {

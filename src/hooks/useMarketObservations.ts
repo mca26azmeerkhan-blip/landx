@@ -26,7 +26,6 @@ export interface MarketObservationsContextValue {
   ) => Promise<{ ok: boolean; message: string }>;
   approveObservation: (id: string) => Promise<{ ok: boolean; message?: string }>;
   rejectObservation: (id: string) => Promise<{ ok: boolean; message?: string }>;
-  approveAllPending: () => Promise<number>;
   reloadObservations: () => Promise<void>;
 }
 

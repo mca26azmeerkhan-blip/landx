@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type maplibregl from 'maplibre-gl';
-import { Compass, Layers, Lock, MapPin } from 'lucide-react';
+import { Box, Compass, Layers, Lock, MapPin } from 'lucide-react';
 import { getEnvConfigStatus } from '@/lib/env';
 import { formatInr } from '@/lib/formatters';
+import { useMarketObservations } from '@/hooks/useMarketObservations';
 import {
   KURLA_BUILDING_PROJECTS,
   KURLA_CONNECTIVITY_POIS,
@@ -36,7 +37,7 @@ const ALL_KURLA_MARKERS: KurlaMapMarker[] = [
     lng: n.coordinates.lng,
     detail: n.overview,
   })),
-  ...KURLA_BUILDING_PROJECTS.map((p) => ({
+  ...KURLA_BUILDING_PROJECTS.filter((p) => p.verificationStatus === 'verified').map((p) => ({
     id: `proj-${p.id}`,
     label: p.name,
     kind: 'Project' as const,
@@ -81,20 +82,30 @@ export function KurlaMapExplorer({
   onSelectDivision?: (slug: 'all' | 'kurla-east' | 'kurla-west') => void;
 }) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const is3dRef = useRef(false);
   const env = getEnvConfigStatus();
+  const { showDemoShowcase, setShowDemoShowcase } = useMarketObservations();
   const [selectedMarker, setSelectedMarker] = useState<KurlaMapMarker>(ALL_KURLA_MARKERS[0]!);
-  const [mapEngineMode, setMapEngineMode] = useState<'maplibre' | 'svg-fallback'>('svg-fallback');
+  const [mapEngineMode, setMapEngineMode] = useState<'loading' | 'maplibre' | 'svg-fallback'>('loading');
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [is3d, setIs3d] = useState(false);
   const [layerFilter, setLayerFilter] = useState<'all' | KurlaMapMarker['kind']>('all');
 
-  const visibleMarkers = ALL_KURLA_MARKERS.filter((m) => {
-    if (selectedDivision !== 'all' && m.subLocalitySlug !== selectedDivision) return false;
-    if (layerFilter !== 'all' && m.kind !== layerFilter) return false;
-    return true;
-  });
+  const visibleMarkers = useMemo(
+    () => ALL_KURLA_MARKERS.filter((m) => {
+      if (m.kind === 'Demo Listing' && !showDemoShowcase) return false;
+      if (selectedDivision !== 'all' && m.subLocalitySlug !== selectedDivision) return false;
+      if (layerFilter !== 'all' && m.kind !== layerFilter) return false;
+      return true;
+    }),
+    [layerFilter, selectedDivision, showDemoShowcase]
+  );
 
   useEffect(() => {
     const container = mapContainerRef.current;
     if (!container || typeof window === 'undefined' || navigator.userAgent.includes('jsdom')) {
+      setMapEngineMode('svg-fallback');
       return;
     }
 
@@ -102,13 +113,19 @@ export function KurlaMapExplorer({
     const testCanvas = document.createElement('canvas');
     const gl = testCanvas.getContext('webgl') || testCanvas.getContext('webgl2');
     if (!gl) {
+      setMapError('This browser or device has WebGL disabled. Showing the coordinate view instead.');
       setMapEngineMode('svg-fallback');
       return;
     }
 
     let cancelled = false;
+    let didLoad = false;
     let map: maplibregl.Map | null = null;
     const markers: maplibregl.Marker[] = [];
+    let loadTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastMapError: string | null = null;
+    setMapEngineMode('loading');
+    setMapError(null);
 
     void (async () => {
       try {
@@ -116,120 +133,78 @@ export function KurlaMapExplorer({
         const maplibre = maplibreModule.default;
         if (cancelled || !container) return;
 
-        const kurlaEastNode = KURLA_GEO_HIERARCHY.find((n) => n.slug === 'kurla-east');
-        const kurlaWestNode = KURLA_GEO_HIERARCHY.find((n) => n.slug === 'kurla-west');
-
-        const styleSpec: maplibregl.StyleSpecification | string = env.mapStyleUrl ?? {
-          version: 8,
-          sources: {
-            'kurla-corridors': {
-              type: 'geojson',
-              data: {
-                type: 'FeatureCollection',
-                features: [kurlaEastNode, kurlaWestNode]
-                  .filter((n) => Boolean(n?.corridorBounds))
-                  .map((n) => ({
-                    type: 'Feature',
-                    properties: { name: n!.name, slug: n!.slug },
-                    geometry: {
-                      type: 'Polygon',
-                      coordinates: [
-                        [
-                          ...n!.corridorBounds!.map(([lat, lng]) => [lng, lat]),
-                          [n!.corridorBounds![0]![1], n!.corridorBounds![0]![0]],
-                        ],
-                      ],
-                    },
-                  })),
-              },
-            },
-          },
-          layers: [
-            {
-              id: 'background',
-              type: 'background',
-              paint: { 'background-color': '#0E151C' },
-            },
-            {
-              id: 'kurla-corridor-fill',
-              type: 'fill',
-              source: 'kurla-corridors',
-              paint: {
-                'fill-color': [
-                  'match',
-                  ['get', 'slug'],
-                  'kurla-east',
-                  '#19B887',
-                  'kurla-west',
-                  '#4EA8DE',
-                  '#708596',
-                ],
-                'fill-opacity': 0.14,
-              },
-            },
-            {
-              id: 'kurla-corridor-outline',
-              type: 'line',
-              source: 'kurla-corridors',
-              paint: {
-                'line-color': [
-                  'match',
-                  ['get', 'slug'],
-                  'kurla-east',
-                  '#19B887',
-                  'kurla-west',
-                  '#4EA8DE',
-                  '#708596',
-                ],
-                'line-width': 1.5,
-                'line-dasharray': [2, 2],
-              },
-            },
-          ],
-        };
-
         map = new maplibre.Map({
           container,
-          style: styleSpec,
+          style: env.mapStyleUrl ?? 'https://tiles.openfreemap.org/styles/liberty',
           center: [72.8835, 19.0726],
           zoom: 13.2,
-          attributionControl: false,
+          pitch: is3dRef.current ? 55 : 0,
+          bearing: is3dRef.current ? -18 : 0,
+          attributionControl: { compact: true },
+        });
+        mapRef.current = map;
+
+        map.addControl(new maplibre.NavigationControl({ showCompass: true }), 'top-right');
+
+        map.on('error', (event) => {
+          if (!didLoad && event.error) lastMapError = event.error.message;
         });
 
-        map.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right');
-
-        visibleMarkers.forEach((item) => {
-          const el = document.createElement('button');
-          el.type = 'button';
-          el.title = item.label;
-          el.className = `h-3.5 w-3.5 rounded-full border-2 border-[#101820] shadow ${
-            item.kind === 'Project'
-              ? 'bg-[#E5A93C]'
-              : item.kind === 'Demo Listing'
-                ? 'bg-[#E45B62]'
-                : item.subLocalitySlug === 'kurla-east'
-                  ? 'bg-[#19B887]'
-                  : 'bg-[#4EA8DE]'
-          }`;
-          el.addEventListener('click', () => setSelectedMarker(item));
-          markers.push(
-            new maplibre.Marker({ element: el }).setLngLat([item.lng, item.lat]).addTo(map!)
-          );
+        map.once('load', () => {
+          if (cancelled) return;
+          didLoad = true;
+          if (loadTimer) clearTimeout(loadTimer);
+          visibleMarkers.forEach((item) => {
+            const el = document.createElement('button');
+            el.type = 'button';
+            el.title = item.label;
+            el.setAttribute('aria-label', `Show ${item.label} on map`);
+            el.className = `h-3.5 w-3.5 rounded-full border-2 border-[#101820] shadow ${
+              item.kind === 'Project'
+                ? 'bg-[#E5A93C]'
+                : item.kind === 'Demo Listing'
+                  ? 'bg-[#E45B62]'
+                  : item.subLocalitySlug === 'kurla-east'
+                    ? 'bg-[#19B887]'
+                    : 'bg-[#4EA8DE]'
+            }`;
+            el.addEventListener('click', () => setSelectedMarker(item));
+            markers.push(
+              new maplibre.Marker({ element: el }).setLngLat([item.lng, item.lat]).addTo(map!)
+            );
+          });
+          setMapEngineMode('maplibre');
         });
 
-        setMapEngineMode('maplibre');
+        loadTimer = setTimeout(() => {
+          if (cancelled || didLoad) return;
+          setMapError(lastMapError ?? 'The map style did not finish loading. Check the network or configure VITE_MAP_STYLE_URL.');
+          setMapEngineMode('svg-fallback');
+        }, 15000);
       } catch {
-        if (!cancelled) setMapEngineMode('svg-fallback');
+        if (!cancelled) {
+          setMapError('The geographic map could not start. Showing the coordinate view instead.');
+          setMapEngineMode('svg-fallback');
+        }
         map?.remove();
       }
     })();
 
     return () => {
       cancelled = true;
+      if (loadTimer) clearTimeout(loadTimer);
       markers.forEach((m) => m.remove());
       map?.remove();
+      if (mapRef.current === map) mapRef.current = null;
     };
   }, [env.mapStyleUrl, visibleMarkers]);
+
+  const toggle3d = () => {
+    const next = !is3d;
+    is3dRef.current = next;
+    setIs3d(next);
+    mapRef.current?.easeTo({ pitch: next ? 55 : 0, bearing: next ? -18 : 0, duration: 650 });
+  };
 
   // Calibrated projection box covering Kurla East & Kurla West verified coordinates
   const minLat = 19.056;
@@ -249,9 +224,13 @@ export function KurlaMapExplorer({
         <CardHeader>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <CardTitle>Kurla East &amp; Kurla West 2D Spatial Explorer</CardTitle>
+              <CardTitle>Kurla East &amp; Kurla West Map</CardTitle>
               <Badge variant="info">
-                {mapEngineMode === 'maplibre' ? 'MapLibre GL 2D' : '2D Coordinate View'}
+                {mapEngineMode === 'loading'
+                  ? 'Loading geographic map…'
+                  : mapEngineMode === 'maplibre'
+                    ? `MapLibre GL ${is3d ? '3D' : '2D'}`
+                    : 'Coordinate fallback'}
               </Badge>
             </div>
             <CardDescription>
@@ -274,6 +253,32 @@ export function KurlaMapExplorer({
                 {div === 'all' ? 'All Kurla' : div === 'kurla-east' ? 'Kurla East' : 'Kurla West'}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={toggle3d}
+              disabled={mapEngineMode !== 'maplibre'}
+              aria-pressed={is3d}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition-colors disabled:opacity-50 ${
+                is3d
+                  ? 'bg-positive text-[#071310] border-positive'
+                  : 'bg-canvas text-text-secondary border-border hover:text-text-primary'
+              }`}
+            >
+              <Box className="h-3.5 w-3.5" aria-hidden="true" />
+              {is3d ? '2D view' : '3D view'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowDemoShowcase(!showDemoShowcase)}
+              aria-pressed={showDemoShowcase}
+              className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
+                showDemoShowcase
+                  ? 'border-warning bg-warning/10 text-warning'
+                  : 'bg-canvas text-text-secondary border-border hover:text-text-primary'
+              }`}
+            >
+              {showDemoShowcase ? 'Hide demo listings' : 'Show demo listings'}
+            </button>
           </div>
         </CardHeader>
 
@@ -300,15 +305,21 @@ export function KurlaMapExplorer({
 
             <span className="inline-flex items-center gap-1 text-[11px] text-text-muted">
               <Lock className="h-3 w-3" aria-hidden="true" />
-              <span>Approx. bounds only (OSM ODbL / BMC ref)</span>
+              <span>Approximate place references · OSM / BMC</span>
             </span>
           </div>
 
-          {/* MapLibre GL Canvas Mount */}
           <div
             ref={mapContainerRef}
-            className={mapEngineMode === 'maplibre' ? 'h-80 w-full rounded-lg border border-border overflow-hidden' : 'hidden'}
+            className={`h-80 w-full rounded-lg border border-border overflow-hidden ${mapEngineMode === 'svg-fallback' ? 'hidden' : ''}`}
+            aria-label="Interactive geographic map of Kurla East and Kurla West"
           />
+
+          {mapError ? (
+            <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-text-secondary">
+              {mapError}
+            </p>
+          ) : null}
 
           {/* Calibrated 2D Coordinate Grid View (also active in non-WebGL / test environments) */}
           {mapEngineMode === 'svg-fallback' ? (
@@ -376,12 +387,16 @@ export function KurlaMapExplorer({
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted">
                 <span className="inline-flex items-center gap-1">
                   <Compass className="h-3.5 w-3.5 text-positive" aria-hidden="true" />
-                  <span>Click any marker or list item below to inspect verified coordinates</span>
+                  <span>Click any marker or list item below to inspect public place references</span>
                 </span>
-                <span>{visibleMarkers.length} verified markers displayed</span>
+                <span>{visibleMarkers.length} place(s) displayed</span>
               </div>
             </div>
           ) : null}
+
+          <p className="text-[10px] text-text-muted">
+            Basemap: OpenFreeMap · Map data © OpenStreetMap contributors · Approximate place references only.
+          </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
             {visibleMarkers.map((m) => (

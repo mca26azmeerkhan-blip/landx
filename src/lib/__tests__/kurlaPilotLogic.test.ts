@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getLocalIsoDate,
   parseMarketObservationCsv,
   SAMPLE_OBSERVATION_CSV_TEMPLATE,
 } from '@/lib/csvImporter';
@@ -35,7 +36,7 @@ describe('Kurla CSV observation importer', () => {
   it('rejects rows whose location level does not match the registered geography node', () => {
     const csv = [
       SAMPLE_OBSERVATION_CSV_TEMPLATE,
-      '2025-06-30,kurla-east,administrative_area,Residential,transaction,carpet,IGR_EASR,16800,,8,Medium,Wrong location level',
+      '2025-06-30,kurla-east,administrative_area,Residential,government_reference,carpet,IGR_EASR,16800,,8,Medium,Official e-ASR source table',
     ].join('\n');
     const summary = parseMarketObservationCsv(csv, {
       fileName: 'mismatched-location.csv',
@@ -52,11 +53,11 @@ describe('Kurla CSV observation importer', () => {
     const dirtyCsv = [
       'observation_date,geo_slug,location_level,property_category,price_type,area_basis,source_code,price_per_sqft_inr,monthly_rent_per_sqft_inr,sample_count,confidence,notes',
       '2025-06-30,kurla-east,sub_locality,Residential,synthetic_demo,carpet,IGR_EASR,16000,,5,Low,Should block synthetic',
-      '2025-06-30,fake-locality,sub_locality,Residential,transaction,carpet,IGR_EASR,16000,,5,Low,Unknown geo',
-      'bad-date,kurla-east,sub_locality,Residential,transaction,carpet,IGR_EASR,16000,,5,Low,Bad date',
-      '2025-06-30,kurla-east,sub_locality,Residential,transaction,carpet,IGR_EASR,-500,,5,Low,Negative price',
-      '2025-06-30,kurla-east,sub_locality,Residential,transaction,carpet,IGR_EASR,16800,,8,Medium,Valid row',
-      '2025-06-30,kurla-east,sub_locality,Residential,transaction,carpet,IGR_EASR,16900,,8,Medium,Duplicate key row',
+      '2025-06-30,fake-locality,sub_locality,Residential,government_reference,carpet,IGR_EASR,16000,,5,Low,Unknown geo source table',
+      'bad-date,kurla-east,sub_locality,Residential,government_reference,carpet,IGR_EASR,16000,,5,Low,Bad date source table',
+      '2025-06-30,kurla-east,sub_locality,Residential,government_reference,carpet,IGR_EASR,-500,,5,Low,Negative price source table',
+      '2025-06-30,kurla-east,sub_locality,Residential,government_reference,carpet,IGR_EASR,16800,,8,Medium,Official e-ASR reference table 2026',
+      '2025-06-30,kurla-east,sub_locality,Residential,government_reference,carpet,IGR_EASR,16900,,8,Medium,Official e-ASR reference table duplicate',
     ].join('\n');
 
     const summary = parseMarketObservationCsv(dirtyCsv, {
@@ -70,6 +71,59 @@ describe('Kurla CSV observation importer', () => {
     expect(summary.accepted).toHaveLength(1);
     expect(summary.errors).toHaveLength(5);
     expect(summary.duplicateCount).toBe(1);
+  });
+
+  it('keeps index-only sources out of rupees-per-square-foot observations and requires evidence', () => {
+    const csv = [
+      SAMPLE_OBSERVATION_CSV_TEMPLATE,
+      '2026-09-30,mumbai,city,Residential,transaction,carpet,RBI_HPI,110.83,,18,High,RBI HPI city index',
+      '2026-09-30,kurla-east,sub_locality,Residential,government_reference,carpet,IGR_EASR,18000,,3,Medium,',
+    ].join('\n');
+
+    const summary = parseMarketObservationCsv(csv, {
+      fileName: 'bad-units.csv',
+      validGeoNodes,
+      validSources,
+      existingRecords: [],
+    });
+
+    expect(summary.accepted).toHaveLength(0);
+    expect(summary.errors[0]?.message).toContain('index points, not ₹/sq ft');
+    expect(summary.errors[1]?.message).toContain('Add source evidence in notes');
+  });
+
+  it('requires the selected source to support the observation price type', () => {
+    const csv = [
+      SAMPLE_OBSERVATION_CSV_TEMPLATE,
+      '2026-09-30,kurla-east,sub_locality,Residential,transaction,carpet,IGR_EASR,18000,,3,Medium,IGR e-ASR reference table',
+    ].join('\n');
+    const summary = parseMarketObservationCsv(csv, {
+      fileName: 'source-mismatch.csv',
+      validGeoNodes,
+      validSources,
+      existingRecords: [],
+    });
+
+    expect(summary.accepted).toHaveLength(0);
+    expect(summary.errors[0]?.message).toContain('not a source for transaction');
+  });
+
+  it('rejects observations dated after today in the operator local timezone', () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const csv = [
+      SAMPLE_OBSERVATION_CSV_TEMPLATE,
+      `${getLocalIsoDate(tomorrow)},kurla-east,sub_locality,Residential,government_reference,carpet,IGR_EASR,18000,,3,Medium,Official e-ASR reference table`,
+    ].join('\n');
+    const summary = parseMarketObservationCsv(csv, {
+      fileName: 'future-observation.csv',
+      validGeoNodes,
+      validSources,
+      existingRecords: [],
+    });
+
+    expect(summary.accepted).toHaveLength(0);
+    expect(summary.errors[0]?.message).toContain('is in the future');
   });
 });
 

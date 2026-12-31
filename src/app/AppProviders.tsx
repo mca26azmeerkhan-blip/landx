@@ -9,7 +9,11 @@ import type { Session, User } from '@supabase/supabase-js';
 import type { RoleApprovalStatus, UserRole, UserRoleContext } from '@/types/auth';
 import type { MarketObservationRecord } from '@/types/kurla';
 import type { NotificationItem, ToastMessage } from '@/types/ui';
-import { parseMarketObservationCsv } from '@/lib/csvImporter';
+import {
+  getLocalIsoDate,
+  getMarketObservationSourceError,
+  parseMarketObservationCsv,
+} from '@/lib/csvImporter';
 import { getSupabaseClient } from '@/lib/supabase';
 import { fetchUserProfileAndRoles } from '@/services/authService';
 import { DATA_SOURCES_CATALOG } from '@/services/dataSourcesCatalog';
@@ -609,10 +613,24 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
           };
         }
 
+        const sourceError = getMarketObservationSourceError(obs.sourceCode, obs.priceType);
+        if (sourceError) return { ok: false, message: sourceError };
+
+        if (!obs.notes?.trim() || obs.notes.trim().length < 12) {
+          return {
+            ok: false,
+            message: 'Add source evidence such as the source page, report/table, or deed reference.',
+          };
+        }
+
+        if (obs.observationDate > getLocalIsoDate()) {
+          return { ok: false, message: 'Observation date cannot be in the future.' };
+        }
+
         const record: MarketObservationRecord = {
           ...obs,
           id: `obs-manual-${Date.now()}`,
-          collectionDate: new Date().toISOString().slice(0, 10),
+          collectionDate: getLocalIsoDate(),
           verificationStatus: 'pending',
           isSyntheticDemo: false,
         };
@@ -680,34 +698,6 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
     [isAdmin, isConfigured, reloadObservations]
   );
 
-  const approveAllPending: MarketObservationsContextValue['approveAllPending'] = useCallback(
-    async () => {
-      if (isConfigured && isAdmin) {
-        let approved = 0;
-        for (const item of pendingObservations) {
-          const res = await reviewObservationInSupabase(item.id, true);
-          if (res.ok) approved += 1;
-        }
-        await reloadObservations();
-        return approved;
-      }
-
-      let count = 0;
-      setPendingObservations((prev) => {
-        count = prev.length;
-        if (prev.length > 0) {
-          setVerifiedObservations((curr) => [
-            ...prev.map((item) => ({ ...item, verificationStatus: 'verified' as const })),
-            ...curr,
-          ]);
-        }
-        return [];
-      });
-      return count;
-    },
-    [isAdmin, isConfigured, pendingObservations, reloadObservations]
-  );
-
   const value = useMemo<MarketObservationsContextValue>(
     () => ({
       verifiedObservations,
@@ -722,7 +712,6 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
       submitManualObservation,
       approveObservation,
       rejectObservation,
-      approveAllPending,
       reloadObservations,
     }),
     [
@@ -736,7 +725,6 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
       submitManualObservation,
       approveObservation,
       rejectObservation,
-      approveAllPending,
       reloadObservations,
     ]
   );

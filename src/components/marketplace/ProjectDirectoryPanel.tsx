@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Building2, ExternalLink, MapPin, ShieldAlert } from 'lucide-react';
 import { formatInr } from '@/lib/formatters';
+import { useMarketObservations } from '@/hooks/useMarketObservations';
 import { KURLA_BUILDING_PROJECTS } from '@/services/kurlaData';
 import { DEMO_LISTINGS } from '@/services/demoData';
 import type { PropertyCategory } from '@/types/market';
@@ -22,6 +23,7 @@ export function ProjectDirectoryPanel({
 }: {
   defaultSubLocality?: 'all' | 'kurla-east' | 'kurla-west';
 }) {
+  const { showDemoShowcase } = useMarketObservations();
   const [search, setSearch] = useState('');
   const [subLocality, setSubLocality] = useState<'all' | 'kurla-east' | 'kurla-west'>(
     defaultSubLocality
@@ -96,9 +98,9 @@ export function ProjectDirectoryPanel({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {projects.map((proj) => {
-              const relatedDemoListings = DEMO_LISTINGS.filter(
-                (l) => l.projectId === proj.id
-              );
+              const relatedDemoListings = showDemoShowcase
+                ? DEMO_LISTINGS.filter((l) => l.projectId === proj.id)
+                : [];
 
               return (
                 <div

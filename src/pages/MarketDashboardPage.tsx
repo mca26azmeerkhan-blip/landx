@@ -104,7 +104,7 @@ export function MarketDashboardPage() {
             <div className="rounded-lg border border-border bg-canvas/70 px-4 py-5">
               <p className="text-sm font-medium text-text-primary">No verified live observations yet</p>
               <p className="mt-1 text-xs text-text-secondary">
-                The connection can be healthy while market data is empty. Add source-backed rows through the admin review queue; approved rows will appear here.
+                Supabase is connected, but no approved price rows exist yet. Add source-backed observations through the admin review queue. Until then LANDX cannot show a reliable current rate or price outlook.
               </p>
             </div>
           ) : (
