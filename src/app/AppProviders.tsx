@@ -165,6 +165,13 @@ function AuthProvider({ children }: { children: ReactNode }) {
         },
       });
       if (error) {
+        if (error.code === 'over_email_send_rate_limit' || /email rate limit exceeded/i.test(error.message)) {
+          return {
+            ok: false,
+            code: error.code,
+            message: 'Supabase has temporarily rate-limited confirmation emails. Stop retrying and wait about an hour, or configure custom SMTP. Check Authentication → Users before registering again; the account may already exist.',
+          };
+        }
         if (error.code === 'user_already_exists') {
           return {
             ok: false,
@@ -227,6 +234,13 @@ function AuthProvider({ children }: { children: ReactNode }) {
         email: normalizedEmail,
         options: { emailRedirectTo: `${window.location.origin}/login?confirmed=1` },
       });
+      if (error?.code === 'over_email_send_rate_limit' || /email rate limit exceeded/i.test(error?.message ?? '')) {
+        return {
+          ok: false,
+          code: error?.code,
+          message: 'Supabase has temporarily rate-limited confirmation emails. Wait about an hour before retrying, or configure custom SMTP. Check Authentication → Users to see whether the account already exists.',
+        };
+      }
       if (error?.code === 'email_not_confirmed') {
         return { ok: false, code: error.code, message: error.message };
       }

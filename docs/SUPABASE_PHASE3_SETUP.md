@@ -68,6 +68,9 @@ no message arrives, check Auth email logs and Spam first. Supabase's default
 hosted sender is a test service; it may only deliver to project team addresses
 and has a low send limit. For regular users, configure a custom SMTP provider in
 **Authentication → SMTP Settings** before relying on signup or password recovery.
+If Auth reports `email rate limit exceeded`, stop retries, wait for the limit to
+reset, and check **Authentication → Users** before creating the account again;
+deleting users does not clear the email sender's rate limit.
 
 ---
 
