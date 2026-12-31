@@ -125,4 +125,6 @@ export interface CsvImportSummary {
   accepted: MarketObservationRecord[];
   errors: CsvImportValidationError[];
   duplicateCount: number;
+  persistenceStatus?: 'supabase' | 'local-session' | 'failed';
+  persistenceError?: string;
 }

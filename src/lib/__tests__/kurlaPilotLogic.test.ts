@@ -14,22 +14,38 @@ import {
 } from '@/services/kurlaData';
 
 describe('Kurla CSV observation importer', () => {
-  const validGeoNodes = new Map(KURLA_GEO_HIERARCHY.map((n) => [n.slug, n.name]));
+  const validGeoNodes = new Map(
+    KURLA_GEO_HIERARCHY.map((n) => [n.slug, { name: n.name, level: n.level }])
+  );
   const validSources = new Map(DATA_SOURCES_CATALOG.map((s) => [s.code, s.name]));
 
-  it('parses valid Kurla e-ASR CSV template rows as pending verification', () => {
+  it('provides an empty CSV header template without inventing live observations', () => {
     const summary = parseMarketObservationCsv(SAMPLE_OBSERVATION_CSV_TEMPLATE, {
-      fileName: 'kurla-easr.csv',
+      fileName: 'observations-template.csv',
       validGeoNodes,
       validSources,
       existingRecords: [],
     });
 
-    expect(summary.totalRows).toBe(4);
-    expect(summary.accepted).toHaveLength(4);
-    expect(summary.errors).toHaveLength(0);
-    expect(summary.accepted[0]?.verificationStatus).toBe('pending');
-    expect(summary.accepted[0]?.isSyntheticDemo).toBe(false);
+    expect(summary.totalRows).toBe(0);
+    expect(summary.accepted).toHaveLength(0);
+    expect(summary.errors[0]?.message).toContain('at least one observation row');
+  });
+
+  it('rejects rows whose location level does not match the registered geography node', () => {
+    const csv = [
+      SAMPLE_OBSERVATION_CSV_TEMPLATE,
+      '2025-06-30,kurla-east,administrative_area,Residential,transaction,carpet,IGR_EASR,16800,,8,Medium,Wrong location level',
+    ].join('\n');
+    const summary = parseMarketObservationCsv(csv, {
+      fileName: 'mismatched-location.csv',
+      validGeoNodes,
+      validSources,
+      existingRecords: [],
+    });
+
+    expect(summary.accepted).toHaveLength(0);
+    expect(summary.errors[0]?.message).toContain('does not match kurla-east (sub_locality)');
   });
 
   it('blocks synthetic_demo rows, unknown localities, bad dates, and duplicates', () => {

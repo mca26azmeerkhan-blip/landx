@@ -7,6 +7,7 @@ import { useMarketObservations } from '@/hooks/useMarketObservations';
 import { useToast } from '@/hooks/useToast';
 import { DATA_SOURCES_CATALOG } from '@/services/dataSourcesCatalog';
 import { KURLA_GEO_HIERARCHY } from '@/services/kurlaData';
+import { MMR_URBAN_LOCAL_BODIES } from '@/services/mmrCoverage';
 import type { AreaBasis, ConfidenceLevel, PriceType, PropertyCategory } from '@/types/market';
 import type { CsvImportSummary, LocationLevel } from '@/types/kurla';
 import {
@@ -51,9 +52,16 @@ export function AdminCsvImportPanel() {
   const [manualRent, setManualRent] = useState('');
   const [manualConfidence, setManualConfidence] = useState<ConfidenceLevel>('Medium');
 
-  const kurlaNodes = KURLA_GEO_HIERARCHY.filter(
-    (n) => n.level === 'sub_locality' || n.level === 'neighbourhood'
-  );
+  const observationNodes = [
+    ...KURLA_GEO_HIERARCHY.filter(
+      (n) => n.level === 'sub_locality' || n.level === 'neighbourhood'
+    ).map((n) => ({ slug: n.slug, name: n.name, level: n.level })),
+    ...MMR_URBAN_LOCAL_BODIES.map((n) => ({
+      slug: n.slug,
+      name: n.name,
+      level: n.locationLevel,
+    })),
+  ];
 
   const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -71,14 +79,27 @@ export function AdminCsvImportPanel() {
   const handleRunCsvImport = async () => {
     const summary = await importCsvObservations(csvText, fileName);
     setLastSummary(summary);
-    if (summary.accepted.length > 0) {
+    if (summary.persistenceStatus === 'failed') {
       pushToast({
-        title: `${summary.accepted.length} observation(s) staged for verification`,
+        title: 'CSV was not saved to Supabase',
+        description: summary.persistenceError ?? 'Check the live connection and admin permissions, then retry.',
+        variant: 'error',
+      });
+      return;
+    }
+    if (summary.accepted.length > 0) {
+      const savedToSupabase = summary.persistenceStatus === 'supabase';
+      pushToast({
+        title: savedToSupabase
+          ? `${summary.accepted.length} observation(s) saved for verification`
+          : `${summary.accepted.length} observation(s) staged in this session only`,
         description:
           summary.errors.length > 0
             ? `${summary.errors.length} row(s) rejected with validation errors.`
-            : 'Review and approve rows in the verification queue below.',
-        variant: 'info',
+            : savedToSupabase
+              ? 'Review and approve rows in the verification queue below.'
+              : 'These rows are not saved to the live database. Sign in with the admin role to persist them.',
+        variant: savedToSupabase ? 'info' : 'warning',
       });
     } else {
       pushToast({
@@ -91,7 +112,7 @@ export function AdminCsvImportPanel() {
 
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const node = kurlaNodes.find((n) => n.slug === manualGeoSlug);
+    const node = observationNodes.find((n) => n.slug === manualGeoSlug);
     const src = DATA_SOURCES_CATALOG.find((s) => s.code === manualSourceCode);
     if (!node || !src) return;
 
@@ -132,7 +153,7 @@ export function AdminCsvImportPanel() {
             <div>
               <CardTitle>Admin CSV Observation Importer</CardTitle>
               <CardDescription>
-                Import validated IGR e-ASR, NHB RESIDEX, RBI HPI, or licensed observations. Synthetic demo rows are blocked.
+                Import source-backed observations for supported MMR areas, one source per file. Synthetic demo rows are blocked; names alone do not create market data.
               </CardDescription>
             </div>
             <FileSpreadsheet className="h-4 w-4 text-positive" aria-hidden="true" />
@@ -155,11 +176,11 @@ export function AdminCsvImportPanel() {
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  setFileName('kurla-easr-template.csv');
+                  setFileName('observations-template.csv');
                   setCsvText(SAMPLE_OBSERVATION_CSV_TEMPLATE);
                 }}
               >
-                Load Sample CSV Template
+                Insert CSV Header
               </Button>
             </div>
 
@@ -223,7 +244,7 @@ export function AdminCsvImportPanel() {
                   label="Locality / Neighbourhood"
                   value={manualGeoSlug}
                   onChange={(e) => setManualGeoSlug(e.target.value)}
-                  options={kurlaNodes.map((n) => ({ value: n.slug, label: n.name }))}
+                  options={observationNodes.map((n) => ({ value: n.slug, label: n.name }))}
                 />
                 <Select
                   label="Property Category"

@@ -20,7 +20,7 @@ function renderAtRoute(initialEntry: string) {
 
 describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
   const routesToVerify: Array<{ path: string; heading: RegExp }> = [
-    { path: '/', heading: /MMR Real Estate Market Terminal/i },
+    { path: '/', heading: /MMR Real Estate Market/i },
     { path: '/market-overview', heading: /Market Overview — Kurla Pilot & MMR/i },
     { path: '/localities/kurla-east', heading: /Kurla East — Locality Intelligence/i },
     { path: '/localities/kurla-west', heading: /Kurla West — Locality Intelligence/i },
@@ -47,11 +47,18 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
   });
 
+  it('shows live observation coverage instead of synthetic market index figures', () => {
+    renderAtRoute('/');
+    expect(screen.getByText('No verified live observations yet')).toBeInTheDocument();
+    expect(screen.getByText(/19 urban local bodies/)).toBeInTheDocument();
+    expect(screen.queryByText('118.4')).not.toBeInTheDocument();
+  });
+
   it('returns Kurla East, Kurla West, neighbourhoods, and projects when searching "Kurla"', async () => {
     const user = userEvent.setup();
     renderAtRoute('/');
     const searchInput = screen.getByLabelText(
-      'Search Kurla localities, projects, listings, and routes'
+      'Search MMR places, Kurla localities, projects, listings, and routes'
     );
     await user.type(searchInput, 'Kurla');
     const listbox = screen.getByRole('listbox', { name: 'Search suggestions' });
@@ -59,6 +66,18 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     expect(within(listbox).getByText('Kurla West')).toBeInTheDocument();
     expect(within(listbox).getByText('Nehru Nagar')).toBeInTheDocument();
     expect(within(listbox).getByText('Equinox Business Park')).toBeInTheDocument();
+  });
+
+  it('finds MMR urban areas from the global search', async () => {
+    const user = userEvent.setup();
+    renderAtRoute('/');
+    await user.type(
+      screen.getByLabelText('Search MMR places, Kurla localities, projects, listings, and routes'),
+      'Thane'
+    );
+    const listbox = screen.getByRole('listbox', { name: 'Search suggestions' });
+    expect(within(listbox).getByText('Thane')).toBeInTheDocument();
+    expect(within(listbox).getByText(/market data may be unavailable/i)).toBeInTheDocument();
   });
 
   it('honestly shows Insufficient Data for Kurla East until CSV observations are approved or DEMO DATA toggled', async () => {
@@ -83,16 +102,17 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     expect(screen.getAllByText(/₹21,150\/sq ft/i).length).toBeGreaterThanOrEqual(1);
   });
 
-  it('stages CSV observations on Admin Dashboard and approves them into verified view', async () => {
+  it('does not stage fabricated observations from the CSV header template', async () => {
     const user = userEvent.setup();
     renderAtRoute('/admin');
 
-    await user.click(screen.getByRole('button', { name: 'Load Sample CSV Template' }));
+    await user.click(screen.getByRole('button', { name: 'Insert CSV Header' }));
+    expect((screen.getByLabelText(/CSV Content/) as HTMLTextAreaElement).value).toMatch(
+      /^observation_date,/
+    );
     await user.click(screen.getByRole('button', { name: 'Validate & Stage CSV' }));
-    expect(screen.getByText(/4 staged/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Approve All Pending' }));
-    expect(screen.getByText(/0 pending • 4 approved/i)).toBeInTheDocument();
+    expect(screen.getByText('CSV import rejected')).toBeInTheDocument();
+    expect(screen.getByText(/No pending observations in queue/i)).toBeInTheDocument();
   });
 
   it('filters marketplace listings and handles empty matches cleanly', async () => {

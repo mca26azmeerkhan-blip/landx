@@ -13,6 +13,7 @@ import { parseMarketObservationCsv } from '@/lib/csvImporter';
 import { getSupabaseClient } from '@/lib/supabase';
 import { fetchUserProfileAndRoles } from '@/services/authService';
 import { DATA_SOURCES_CATALOG } from '@/services/dataSourcesCatalog';
+import { MMR_URBAN_LOCAL_BODIES } from '@/services/mmrCoverage';
 import { INITIAL_SYSTEM_NOTIFICATIONS } from '@/services/demoData';
 import {
   INITIAL_VERIFIED_OBSERVATIONS,
@@ -490,7 +491,13 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
   const [showDemoShowcase, setShowDemoShowcase] = useState(false);
 
   const validGeoNodes = useMemo(
-    () => new Map(KURLA_GEO_HIERARCHY.map((n) => [n.slug, n.name])),
+    () =>
+      new Map([
+        ...KURLA_GEO_HIERARCHY.map((n) => [n.slug, { name: n.name, level: n.level }] as const),
+        ...MMR_URBAN_LOCAL_BODIES.map(
+          (n) => [n.slug, { name: n.name, level: n.locationLevel }] as const
+        ),
+      ]),
     []
   );
   const validSources = useMemo(
@@ -542,8 +549,13 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
           });
           if (dbRes.ok) {
             await reloadObservations();
-            return summary;
+            return { ...summary, persistenceStatus: 'supabase' };
           }
+          return {
+            ...summary,
+            persistenceStatus: 'failed',
+            persistenceError: dbRes.error ?? 'Could not save the import to Supabase.',
+          };
         }
 
         if (summary.accepted.length > 0) {
@@ -563,7 +575,7 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
           ...prev,
         ]);
 
-        return summary;
+        return { ...summary, persistenceStatus: 'local-session' };
       },
       [
         authUser,

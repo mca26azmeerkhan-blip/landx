@@ -77,7 +77,7 @@ function isIsoDate(value: string): boolean {
 
 export interface CsvImporterContext {
   fileName: string;
-  validGeoNodes: Map<string, string>; // slug -> display name
+  validGeoNodes: Map<string, { name: string; level: LocationLevel }>;
   validSources: Map<string, string>; // code -> display name
   existingRecords: MarketObservationRecord[];
   allowSyntheticRows?: boolean;
@@ -173,8 +173,8 @@ export function parseMarketObservationCsv(
       continue;
     }
 
-    const geoName = context.validGeoNodes.get(geoSlug);
-    if (!geoName) {
+    const geoNode = context.validGeoNodes.get(geoSlug);
+    if (!geoNode) {
       errors.push({
         rowNumber: rowIdx + 1,
         message: `Unknown geo_slug "${geoSlug}". Register locality in hierarchy before importing.`,
@@ -187,6 +187,15 @@ export function parseMarketObservationCsv(
       errors.push({
         rowNumber: rowIdx + 1,
         message: `Invalid location_level "${locationLevel}".`,
+        rawRow,
+      });
+      continue;
+    }
+
+    if (locationLevel !== geoNode.level) {
+      errors.push({
+        rowNumber: rowIdx + 1,
+        message: `location_level "${locationLevel}" does not match ${geoSlug} (${geoNode.level}).`,
         rawRow,
       });
       continue;
@@ -278,7 +287,7 @@ export function parseMarketObservationCsv(
     accepted.push({
       id: `obs-csv-${Date.now()}-${rowIdx}`,
       geoSlug,
-      geoName,
+      geoName: geoNode.name,
       sourceCode,
       sourceName,
       observationDate,
@@ -308,8 +317,4 @@ export function parseMarketObservationCsv(
 
 export const SAMPLE_OBSERVATION_CSV_TEMPLATE = [
   'observation_date,geo_slug,location_level,property_category,price_type,area_basis,source_code,price_per_sqft_inr,monthly_rent_per_sqft_inr,sample_count,confidence,notes',
-  '2025-03-31,kurla-east,sub_locality,Residential,government_reference,carpet,IGR_EASR,16400,,12,Medium,Verified manual e-ASR entry example',
-  '2025-06-30,kurla-east,sub_locality,Residential,government_reference,carpet,IGR_EASR,16950,,14,Medium,Verified manual e-ASR entry example',
-  '2025-03-31,kurla-west,sub_locality,Residential,government_reference,carpet,IGR_EASR,19800,,15,Medium,Verified manual e-ASR entry example',
-  '2025-06-30,kurla-west,sub_locality,Residential,government_reference,carpet,IGR_EASR,20450,,16,Medium,Verified manual e-ASR entry example',
 ].join('\n');

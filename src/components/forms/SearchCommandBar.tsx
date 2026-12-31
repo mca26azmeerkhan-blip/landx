@@ -5,6 +5,7 @@ import { formatInr } from '@/lib/formatters';
 import { DEMO_LISTINGS, DEMO_LOCALITIES } from '@/services/demoData';
 import { KURLA_BUILDING_PROJECTS, KURLA_GEO_HIERARCHY, KURLA_VERIFIED_ROADS } from '@/services/kurlaData';
 import { APP_ROUTES } from '@/services/navigationService';
+import { MMR_URBAN_LOCAL_BODIES } from '@/services/mmrCoverage';
 import { Badge } from '@/components/common';
 
 interface SearchResultItem {
@@ -152,6 +153,16 @@ export function SearchCommandBar() {
       isDemo: true,
     }));
 
+    const mmrAreaHits: SearchResultItem[] = MMR_URBAN_LOCAL_BODIES.filter(
+      (place) => place.name.toLowerCase().includes(q) || place.kind.toLowerCase().includes(q)
+    ).map((place) => ({
+      id: `mmr-area-${place.slug}`,
+      label: place.name,
+      sublabel: `${place.kind} • MMRDA coverage directory; market data may be unavailable`,
+      kind: 'Locality',
+      to: '/#mmr-coverage',
+    }));
+
     const listingHits: SearchResultItem[] = DEMO_LISTINGS.filter(
       (prop) =>
         prop.title.toLowerCase().includes(q) ||
@@ -182,6 +193,7 @@ export function SearchCommandBar() {
       ...projectHits.slice(0, 3),
       ...listingHits.slice(0, 3),
       ...roadHits.slice(0, 2),
+      ...mmrAreaHits.slice(0, 4),
       ...otherLocalityHits.slice(0, 2),
       ...routeHits.slice(0, 2),
     ].slice(0, 14);
@@ -206,8 +218,8 @@ export function SearchCommandBar() {
             setQuery(e.target.value);
             setOpen(true);
           }}
-          placeholder="Search Kurla East, Kurla West, projects, roads… (/)"
-          aria-label="Search Kurla localities, projects, listings, and routes"
+          placeholder="Search Mumbai, Thane, Kurla, projects, roads… (/)"
+          aria-label="Search MMR places, Kurla localities, projects, listings, and routes"
           className="w-full bg-transparent px-2.5 text-xs sm:text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
         />
         {query ? (

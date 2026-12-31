@@ -146,6 +146,27 @@ export async function persistCsvBatchToSupabase(input: {
   const geoIdBySlug = new Map((geoRes.data ?? []).map((g) => [g.slug, g.id]));
   const srcIdByCode = new Map((srcRes.data ?? []).map((s) => [s.code, s.id]));
 
+  const missingGeoSlug = input.accepted.find((row) => !geoIdBySlug.has(row.geoSlug))?.geoSlug;
+  if (missingGeoSlug) {
+    return {
+      ok: false,
+      error: `Geography "${missingGeoSlug}" is not in the live database. Apply its geography migration before importing.`,
+    };
+  }
+
+  const missingSourceCode = input.accepted.find((row) => !srcIdByCode.has(row.sourceCode))?.sourceCode;
+  if (missingSourceCode) {
+    return { ok: false, error: `Source code ${missingSourceCode} not found in price_sources.` };
+  }
+
+  const distinctSources = new Set(input.accepted.map((row) => row.sourceCode));
+  if (distinctSources.size > 1) {
+    return {
+      ok: false,
+      error: 'Each CSV import job can use one source. Split rows by source_code and import each file separately.',
+    };
+  }
+
   const primarySourceId = srcIdByCode.get(input.accepted[0]!.sourceCode);
   if (!primarySourceId) {
     return { ok: false, error: `Source code ${input.accepted[0]!.sourceCode} not found in price_sources.` };
@@ -191,6 +212,13 @@ export async function persistCsvBatchToSupabase(input: {
 
   const insertRes = await client.from('market_observations').insert(rowsToInsert);
   if (insertRes.error) {
+    const cleanupRes = await client.from('data_import_jobs').delete().eq('id', jobRes.data.id);
+    if (cleanupRes.error) {
+      return {
+        ok: false,
+        error: `${insertRes.error.message} Import job cleanup also failed: ${cleanupRes.error.message}`,
+      };
+    }
     return { ok: false, error: insertRes.error.message };
   }
 
