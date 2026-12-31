@@ -211,7 +211,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
         return {
           ok: false,
           code: error.code,
-          message: 'Email or password did not match. Use the exact email entered during registration (the domain must match too), or reset the password.',
+          message: 'Email or password did not match. If your registration showed “email rate limit exceeded”, the account may not have been created. Check Supabase Authentication → Users: if there is no row, configure SMTP or wait for the email limit to reset, then register once; if the row is unconfirmed, resend its confirmation; if it is confirmed, reset the password.',
         };
       }
       if (error) return { ok: false, code: error.code, message: error.message };

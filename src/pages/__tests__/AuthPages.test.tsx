@@ -53,6 +53,22 @@ describe('auth pages', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Confirmation email requested.');
   });
 
+  it('explains the registration recovery path after invalid credentials', async () => {
+    const user = userEvent.setup();
+    mocks.auth.signIn.mockResolvedValue({
+      ok: false,
+      code: 'invalid_credentials',
+      message: 'If signup was rate-limited, check Auth Users before trying again.',
+    });
+
+    render(<MemoryRouter><LoginPage /></MemoryRouter>);
+    await user.type(screen.getByLabelText('Email Address'), 'owner@example.com');
+    await user.type(screen.getByLabelText('Password'), 'test-password');
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('check Auth Users');
+  });
+
   it('shows the exact normalized registration address and lets the user resend confirmation', async () => {
     const user = userEvent.setup();
     mocks.auth.signUp.mockResolvedValue({
