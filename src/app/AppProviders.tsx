@@ -157,14 +157,23 @@ function AuthProvider({ children }: { children: ReactNode }) {
         return { ok: false, message: 'Supabase credentials are not configured.' };
       }
       const { data, error } = await client.auth.signUp({
-        email,
+        email: email.trim().toLowerCase(),
         password,
         options: {
           data: { full_name: fullName },
-          emailRedirectTo: `${window.location.origin}/login`,
+          emailRedirectTo: `${window.location.origin}/login?confirmed=1`,
         },
       });
-      if (error) return { ok: false, message: error.message };
+      if (error) {
+        if (error.code === 'user_already_exists') {
+          return {
+            ok: false,
+            code: error.code,
+            message: 'An account already exists for this email. Sign in or resend its confirmation email.',
+          };
+        }
+        return { ok: false, code: error.code, message: error.message };
+      }
 
       const needsConfirmation = Boolean(data.user && !data.session);
       return {
@@ -183,9 +192,49 @@ function AuthProvider({ children }: { children: ReactNode }) {
       if (!client) {
         return { ok: false, message: 'Supabase credentials are not configured.' };
       }
-      const { error } = await client.auth.signInWithPassword({ email, password });
-      if (error) return { ok: false, message: error.message };
+      const { error } = await client.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+      if (error?.code === 'email_not_confirmed') {
+        return {
+          ok: false,
+          code: error.code,
+          message: 'This account email is not confirmed. Open the confirmation link from Supabase Auth, or resend it below. Use the exact email entered during registration.',
+        };
+      }
+      if (error?.code === 'invalid_credentials') {
+        return {
+          ok: false,
+          code: error.code,
+          message: 'Email or password did not match. Use the exact email entered during registration (the domain must match too), or reset the password.',
+        };
+      }
+      if (error) return { ok: false, code: error.code, message: error.message };
       return { ok: true, message: 'Signed in successfully.' };
+    },
+    [client]
+  );
+
+  const resendSignupConfirmation: AuthContextValue['resendSignupConfirmation'] = useCallback(
+    async (email) => {
+      if (!client) {
+        return { ok: false, message: 'Supabase credentials are not configured.' };
+      }
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!normalizedEmail) {
+        return { ok: false, message: 'Enter the exact email address used during registration.' };
+      }
+      const { error } = await client.auth.resend({
+        type: 'signup',
+        email: normalizedEmail,
+        options: { emailRedirectTo: `${window.location.origin}/login?confirmed=1` },
+      });
+      if (error?.code === 'email_not_confirmed') {
+        return { ok: false, code: error.code, message: error.message };
+      }
+      if (error) return { ok: false, code: error.code, message: error.message };
+      return {
+        ok: true,
+        message: `Confirmation email requested for ${normalizedEmail}. Check Inbox and Spam, then use the link before signing in.`,
+      };
     },
     [client]
   );
@@ -304,6 +353,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
       hasRole,
       signUp,
       signIn,
+      resendSignupConfirmation,
       signOut,
       sendPasswordReset,
       updatePassword,
@@ -325,6 +375,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
       hasRole,
       signUp,
       signIn,
+      resendSignupConfirmation,
       signOut,
       sendPasswordReset,
       updatePassword,

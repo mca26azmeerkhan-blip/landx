@@ -26,6 +26,7 @@ export interface AuthActionResult {
   ok: boolean;
   message: string;
   requiresEmailVerification?: boolean;
+  code?: string;
 }
 
 export interface AuthContextValue {
@@ -42,6 +43,7 @@ export interface AuthContextValue {
   hasRole: (role: UserRole) => boolean;
   signUp: (input: { email: string; password: string; fullName: string }) => Promise<AuthActionResult>;
   signIn: (input: { email: string; password: string }) => Promise<AuthActionResult>;
+  resendSignupConfirmation: (email: string) => Promise<AuthActionResult>;
   signOut: () => Promise<AuthActionResult>;
   sendPasswordReset: (email: string) => Promise<AuthActionResult>;
   updatePassword: (newPassword: string) => Promise<AuthActionResult>;

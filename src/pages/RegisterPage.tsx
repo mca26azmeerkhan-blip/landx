@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShieldCheck, UserPlus } from 'lucide-react';
+import { MailCheck, ShieldCheck, UserPlus } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import {
@@ -16,7 +16,7 @@ import {
 } from '@/components/common';
 
 export function RegisterPage() {
-  const { isConfigured, signUp } = useAuth();
+  const { isConfigured, signUp, resendSignupConfirmation } = useAuth();
   const { pushToast } = useToast();
 
   const [fullName, setFullName] = useState('');
@@ -25,12 +25,15 @@ export function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [canResend, setCanResend] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
+    setCanResend(false);
 
     if (fullName.trim().length < 2) {
       setError('Enter your full name (at least 2 characters).');
@@ -48,18 +51,36 @@ export function RegisterPage() {
     setSubmitting(true);
     const res = await signUp({
       fullName: fullName.trim(),
-      email: email.trim(),
+      email: email.trim().toLowerCase(),
       password,
     });
     setSubmitting(false);
 
     if (!res.ok) {
       setError(res.message);
+      setCanResend(res.code === 'user_already_exists');
+      if (res.code === 'user_already_exists') {
+        setSuccessMsg('This email already has an account. Sign in, or resend its confirmation if it is still unconfirmed.');
+      }
       return;
     }
 
-    setSuccessMsg(res.message);
+    setSuccessMsg(res.requiresEmailVerification ? `${res.message} Address: ${email.trim().toLowerCase()}` : res.message);
+    setCanResend(Boolean(res.requiresEmailVerification));
     pushToast({ title: 'Registration created', description: res.message, variant: 'success' });
+  };
+
+  const handleResendConfirmation = async () => {
+    setError(null);
+    setResending(true);
+    const res = await resendSignupConfirmation(email);
+    setResending(false);
+    if (res.ok) {
+      setSuccessMsg(res.message);
+      pushToast({ title: 'Confirmation email requested', description: res.message, variant: 'success' });
+    } else {
+      setError(res.message);
+    }
   };
 
   return (
@@ -103,6 +124,7 @@ export function RegisterPage() {
               type="email"
               autoComplete="email"
               placeholder="you@example.com"
+              hint="Use this exact address for confirmation, sign-in, and the admin role grant. Check the domain spelling."
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -138,6 +160,20 @@ export function RegisterPage() {
               <p role="status" className="text-xs text-positive bg-positive/10 border border-positive/30 rounded-lg p-2.5">
                 {successMsg}
               </p>
+            ) : null}
+
+            {canResend ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                loading={resending}
+                disabled={!isConfigured || !email.trim()}
+                leftIcon={<MailCheck className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => void handleResendConfirmation()}
+              >
+                Resend confirmation email
+              </Button>
             ) : null}
 
             <Button

@@ -49,10 +49,25 @@ city series in RBI DBIE and approves them in the admin HPI queue.
 ## 2. Configure Authentication Redirect URLs
 
 In **Supabase Dashboard → Authentication → URL Configuration**:
-- **Site URL:** `http://localhost:5173` (or your production domain)
+- **Site URL:** `https://landx.mca26-azmeer-khan.workers.dev`
 - **Additional Redirect URLs:**
-  - `http://localhost:5173/login`
+  - `http://localhost:5173/login?confirmed=1`
   - `http://localhost:5173/reset-password`
+  - `https://landx.mca26-azmeer-khan.workers.dev/login?confirmed=1`
+  - `https://landx.mca26-azmeer-khan.workers.dev/reset-password`
+
+If your production hostname changes, update these URLs to match it. LANDX sends
+signup confirmations back to `/login?confirmed=1` and
+password resets to `/reset-password`. If those redirects are not allow-listed,
+confirmation and reset links may fail to return to the app. Keep email
+confirmation enabled; the login screen can resend a signup confirmation.
+
+In **Authentication → Sign In / Providers → Email**, make sure Email is enabled
+and the confirmation setting matches the flow you want. If signup succeeds but
+no message arrives, check Auth email logs and Spam first. Supabase's default
+hosted sender is a test service; it may only deliver to project team addresses
+and has a low send limit. For regular users, configure a custom SMTP provider in
+**Authentication → SMTP Settings** before relying on signup or password recovery.
 
 ---
 
@@ -71,16 +86,47 @@ VITE_SUPABASE_ANON_KEY=YOUR-PUBLIC-ANON-OR-PUBLISHABLE-KEY
 
 ## 4. Provision Your First Admin User (Server-Side Only)
 
-Register the admin email at `/register` with a unique, strong password. New users
+Register the admin email at `/register` with a unique, strong password and
+confirm the email first. Use exactly the same email spelling in registration,
+sign-in, and SQL. `gmail.com` and `gmil.com` are different domains. New users
 start with `buyer_investor` and **cannot** promote themselves in the UI. After
-registration, promote the account inside **Supabase SQL Editor**:
+confirmation, promote the account inside **Supabase SQL Editor**:
 
 ```sql
-INSERT INTO public.user_roles (user_id, role)
-SELECT id, 'admin'::public.app_role
+DO $$
+DECLARE
+  target_user_id uuid;
+BEGIN
+  SELECT id
+  INTO target_user_id
+  FROM auth.users
+  WHERE lower(email) = lower('your-correct-admin-email@example.com')
+    AND email_confirmed_at IS NOT NULL
+  LIMIT 1;
+
+  IF target_user_id IS NULL THEN
+    RAISE EXCEPTION 'No confirmed Auth user found for this exact email. Confirm the account and check the spelling/domain.';
+  END IF;
+
+  INSERT INTO public.user_roles (user_id, role)
+  VALUES (target_user_id, 'admin'::public.app_role)
+  ON CONFLICT (user_id, role) DO UPDATE SET revoked_at = NULL;
+END $$;
+```
+
+If an `INSERT ... SELECT` role-grant query says **“Success. No rows returned”**,
+it matched no `auth.users` row. Confirm signup from the mailbox, then use the
+exact registered address. A SQL role grant does not confirm an email or change
+the account password.
+
+To inspect which spelling was actually registered (without exposing passwords),
+run:
+
+```sql
+SELECT email, email_confirmed_at, created_at
 FROM auth.users
-WHERE email = 'your-admin-email@example.com'
-ON CONFLICT (user_id, role) DO UPDATE SET revoked_at = NULL;
+WHERE lower(email) LIKE lower('your-email-name@%')
+ORDER BY created_at DESC;
 ```
 
 Do not use a password pasted into a chat or commit it to the repository. If a
