@@ -14,17 +14,17 @@ export function MapExplorerPage() {
     <div className="space-y-6">
       <SectionHeader
         title="Map Explorer — Mumbai Metropolitan Region"
-        subtitle="Explore approximate public town-centre references across MMR and detailed public places in the Kurla pilot."
+        subtitle="Find projects and published properties across Mumbai, Navi Mumbai, Thane, and the wider MMR. Search by locality, project, or PIN code."
       />
 
       {showDemoShowcase ? (
         <DemoNoticeBanner
-          title="Synthetic demo listings are visible"
-          message="Demo pins are illustrative and are excluded from live market observations and calculations. Turn off Show demo listings to hide them."
+          title="Synthetic demo pins are visible"
+          message="Demo pins are illustrative and stay separate from published listings and approved market observations. Turn off Show demo listings to hide them."
         />
       ) : (
         <div role="note" className="rounded-lg border border-border bg-panel px-3 py-2 text-xs text-text-secondary">
-          Showing public geographic references only. No property prices or synthetic listing pins are included in this map view.
+          Live layers show public project references, Admin-approved published listing locations, and locality observations when available. Exact property addresses stay private.
         </div>
       )}
 

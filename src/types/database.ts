@@ -214,6 +214,7 @@ export interface Database {
           area_sqft: number;
           area_basis: 'carpet' | 'built_up' | 'super_built_up' | 'plot_area' | 'other';
           approx_location_label: string;
+          postal_code: string | null;
           approx_lat: number | null;
           approx_lng: number | null;
           seller_type: 'owner' | 'builder' | 'broker';
@@ -251,6 +252,7 @@ export interface Database {
           area_sqft: number;
           area_basis: 'carpet' | 'built_up' | 'super_built_up' | 'plot_area' | 'other';
           approx_location_label: string;
+          postal_code?: string | null;
           approx_lat?: number | null;
           approx_lng?: number | null;
           seller_type: 'owner' | 'builder' | 'broker';

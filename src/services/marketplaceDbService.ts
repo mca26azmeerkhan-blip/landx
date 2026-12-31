@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/lib/supabase';
+import { MMR_URBAN_LOCAL_BODIES } from '@/services/mmrCoverage';
 import type { AreaBasis, AreaUnit, MmrRegion, PropertyCategory } from '@/types/market';
 import type { ListingIntent, ListingStatus, PropertyFilterState, PropertyListing, SellerType } from '@/types/property';
 
@@ -39,6 +40,25 @@ const REGION_BY_GEO_SLUG: Record<string, MmrRegion> = {
   'bail-bazar-kurla-west': 'Mumbai',
   'kalina-kurla-west-border': 'Mumbai',
   'kirol-vidyavihar-west': 'Mumbai',
+  mumbai: 'Mumbai',
+  thane: 'Thane',
+  'navi-mumbai': 'Navi Mumbai',
+  panvel: 'Navi Mumbai',
+  uran: 'Navi Mumbai',
+  'kalyan-dombivli': 'Other MMR',
+  ulhasnagar: 'Other MMR',
+  'bhiwandi-nizampur': 'Other MMR',
+  'vasai-virar': 'Other MMR',
+  'mira-bhayandar': 'Other MMR',
+  ambarnath: 'Other MMR',
+  'kulgaon-badlapur': 'Other MMR',
+  matheran: 'Other MMR',
+  karjat: 'Other MMR',
+  khopoli: 'Other MMR',
+  pen: 'Other MMR',
+  alibag: 'Other MMR',
+  palghar: 'Other MMR',
+  khalapur: 'Other MMR',
 };
 
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -55,6 +75,7 @@ export async function fetchPublishedPropertiesFromDb(
       .from('properties')
       .select('*')
       .eq('listing_status', 'published')
+      .eq('is_synthetic_demo', false)
       .order('updated_at', { ascending: false }),
     client.from('geo_nodes').select('id, slug, name, centroid_lat, centroid_lng'),
   ]);
@@ -67,8 +88,9 @@ export async function fetchPublishedPropertiesFromDb(
 
   const mapped: PropertyListing[] = (propsRes.data ?? []).map((row) => {
     const geo = geoById.get(row.geo_node_id);
-    const slug = geo?.slug ?? 'kurla-east';
-    const region = REGION_BY_GEO_SLUG[slug] ?? 'Mumbai';
+    const slug = geo?.slug ?? '';
+    const mmrReference = MMR_URBAN_LOCAL_BODIES.find((place) => place.slug === slug);
+    const region = REGION_BY_GEO_SLUG[slug] ?? 'Other MMR';
     const pricePerSqft = row.area_sqft > 0 ? Math.round(row.asking_price_inr / row.area_sqft) : 0;
 
     return {
@@ -79,6 +101,7 @@ export async function fetchPublishedPropertiesFromDb(
       region,
       localitySlug: slug,
       localityName: geo?.name ?? 'Mumbai Locality',
+      postalCode: row.postal_code ?? null,
       projectId: row.project_id ?? undefined,
       askingPriceInr: Number(row.asking_price_inr),
       monthlyRentAskingInr: row.monthly_rent_inr !== null ? Number(row.monthly_rent_inr) : null,
@@ -96,8 +119,8 @@ export async function fetchPublishedPropertiesFromDb(
       listingStatus: row.listing_status,
       approxLocationLabel: row.approx_location_label,
       approximateCoords: {
-        lat: row.approx_lat ?? geo?.centroid_lat ?? 19.0726,
-        lng: row.approx_lng ?? geo?.centroid_lng ?? 72.8845,
+        lat: row.approx_lat ?? geo?.centroid_lat ?? mmrReference?.coordinates.lat ?? null,
+        lng: row.approx_lng ?? geo?.centroid_lng ?? mmrReference?.coordinates.lng ?? null,
       },
       priceType: 'asking',
       isSyntheticDemo: row.is_synthetic_demo,
@@ -117,13 +140,96 @@ export async function fetchPublishedPropertiesFromDb(
     if (filters.maxBudgetInr !== null && item.askingPriceInr > filters.maxBudgetInr) return false;
     if (filters.verificationOnly && item.verificationStatus !== 'verified') return false;
     if (q) {
-      const hay = `${item.title} ${item.localityName} ${item.approxLocationLabel} ${item.category}`.toLowerCase();
+      const hay = `${item.title} ${item.localityName} ${item.approxLocationLabel} ${item.postalCode ?? ''} ${item.category}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
 
   return { ok: true, listings: filtered };
+}
+
+export interface PublicMapProject {
+  id: string;
+  slug: string;
+  name: string;
+  category: PropertyCategory;
+  verificationStatus: string;
+  verificationNote: string;
+  localitySlug: string;
+  localityName: string;
+  lat: number;
+  lng: number;
+}
+
+export interface PublicMapLocation {
+  id: string;
+  slug: string;
+  name: string;
+  level: string;
+  lat: number;
+  lng: number;
+}
+
+/** Adds all geocoded public place nodes to the map without implying boundaries. */
+export async function fetchPublicLocationsForMap(): Promise<{
+  ok: boolean;
+  locations: PublicMapLocation[];
+  error?: string;
+}> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, locations: [], error: 'Supabase is not configured.' };
+  const { data, error } = await client
+    .from('geo_nodes')
+    .select('id, slug, name, level, centroid_lat, centroid_lng');
+  if (error) return { ok: false, locations: [], error: error.message };
+
+  const locations = (data ?? []).flatMap((row) => {
+    if (row.slug === 'mmr') return [];
+    const regionalReference = MMR_URBAN_LOCAL_BODIES.find((place) => place.slug === row.slug);
+    const lat = row.centroid_lat ?? regionalReference?.coordinates.lat;
+    const lng = row.centroid_lng ?? regionalReference?.coordinates.lng;
+    if (lat == null || lng == null) return [];
+    return [{ id: row.id, slug: row.slug, name: row.name, level: row.level, lat, lng }];
+  });
+  return { ok: true, locations };
+}
+
+/** Public, approximate project references only. Exact/private owner data is not queried. */
+export async function fetchPublicProjectsForMap(): Promise<{
+  ok: boolean;
+  projects: PublicMapProject[];
+  error?: string;
+}> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, projects: [], error: 'Supabase is not configured.' };
+
+  const [projectsRes, geoRes] = await Promise.all([
+    client.from('projects_buildings').select('*'),
+    client.from('geo_nodes').select('id, slug, name, centroid_lat, centroid_lng'),
+  ]);
+  if (projectsRes.error) return { ok: false, projects: [], error: projectsRes.error.message };
+
+  const geoById = new Map((geoRes.data ?? []).map((geo) => [geo.id, geo]));
+  const projects = (projectsRes.data ?? []).flatMap((row) => {
+    const geo = geoById.get(row.geo_node_id);
+    const lat = row.approx_lat ?? geo?.centroid_lat;
+    const lng = row.approx_lng ?? geo?.centroid_lng;
+    if (lat == null || lng == null) return [];
+    return [{
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      category: row.property_category,
+      verificationStatus: row.verification_status,
+      verificationNote: row.verification_evidence_note,
+      localitySlug: geo?.slug ?? '',
+      localityName: geo?.name ?? 'MMR',
+      lat,
+      lng,
+    }];
+  });
+  return { ok: true, projects };
 }
 
 export async function fetchSellerOrAdminListingsFromDb(options: {
@@ -148,7 +254,8 @@ export async function fetchSellerOrAdminListingsFromDb(options: {
   const geoById = new Map((geoRes.data ?? []).map((g) => [g.id, g]));
   const listings: PropertyListing[] = (propsRes.data ?? []).map((row) => {
     const geo = geoById.get(row.geo_node_id);
-    const slug = geo?.slug ?? 'kurla-east';
+    const slug = geo?.slug ?? '';
+    const mmrReference = MMR_URBAN_LOCAL_BODIES.find((place) => place.slug === slug);
     const pricePerSqft = row.area_sqft > 0 ? Math.round(row.asking_price_inr / row.area_sqft) : 0;
 
     return {
@@ -156,9 +263,10 @@ export async function fetchSellerOrAdminListingsFromDb(options: {
       title: row.title,
       intent: row.intent,
       category: row.category,
-      region: REGION_BY_GEO_SLUG[slug] ?? 'Mumbai',
+      region: REGION_BY_GEO_SLUG[slug] ?? 'Other MMR',
       localitySlug: slug,
       localityName: geo?.name ?? 'Mumbai',
+      postalCode: row.postal_code ?? null,
       askingPriceInr: Number(row.asking_price_inr),
       monthlyRentAskingInr: row.monthly_rent_inr !== null ? Number(row.monthly_rent_inr) : null,
       areaValue: Number(row.area_value),
@@ -175,8 +283,8 @@ export async function fetchSellerOrAdminListingsFromDb(options: {
       listingStatus: row.listing_status,
       approxLocationLabel: row.approx_location_label,
       approximateCoords: {
-        lat: row.approx_lat ?? geo?.centroid_lat ?? 19.0726,
-        lng: row.approx_lng ?? geo?.centroid_lng ?? 72.8845,
+        lat: row.approx_lat ?? geo?.centroid_lat ?? mmrReference?.coordinates.lat ?? null,
+        lng: row.approx_lng ?? geo?.centroid_lng ?? mmrReference?.coordinates.lng ?? null,
       },
       priceType: 'asking',
       isSyntheticDemo: row.is_synthetic_demo,
@@ -204,12 +312,18 @@ export async function createDraftListingWithPrivateDetails(input: {
   areaUnit: AreaUnit;
   areaBasis: AreaBasis;
   approxLocationLabel: string;
+  postalCode?: string | null;
   exactAddress: string;
   unitNumber?: string;
   bhk?: number | null;
 }): Promise<{ ok: boolean; propertyId?: string; message: string }> {
   const client = getSupabaseClient();
   if (!client) return { ok: false, message: 'Supabase not configured.' };
+
+  const postalCode = input.postalCode?.trim() || null;
+  if (postalCode && !/^[1-9][0-9]{5}$/.test(postalCode)) {
+    return { ok: false, message: 'PIN code must contain exactly six digits.' };
+  }
 
   const geoRes = await client
     .from('geo_nodes')
@@ -243,6 +357,7 @@ export async function createDraftListingWithPrivateDetails(input: {
       area_sqft: areaSqft,
       area_basis: input.areaBasis,
       approx_location_label: input.approxLocationLabel.trim(),
+      postal_code: postalCode,
       approx_lat: geoRes.data.centroid_lat,
       approx_lng: geoRes.data.centroid_lng,
       seller_type: input.sellerType,

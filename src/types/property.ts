@@ -28,6 +28,8 @@ export interface PropertyListing {
   region: MmrRegion;
   localitySlug: string;
   localityName: string;
+  /** Public six-digit postal code when supplied; postal areas are not valuation zones. */
+  postalCode?: string | null;
   projectId?: string;
   askingPriceInr: number;
   monthlyRentAskingInr: number | null;
@@ -45,8 +47,8 @@ export interface PropertyListing {
   listingStatus: ListingStatus;
   approxLocationLabel: string;
   approximateCoords: {
-    lat: number;
-    lng: number;
+    lat: number | null;
+    lng: number | null;
   };
   priceType: Extract<PriceType, 'asking' | 'synthetic_demo'>;
   isSyntheticDemo: boolean;

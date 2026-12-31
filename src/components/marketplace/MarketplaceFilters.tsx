@@ -16,7 +16,7 @@ export function MarketplaceFilters({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
         <Input
           label="Search listings"
-          placeholder="Kurla East, LBS Marg, Kharghar…"
+          placeholder="Mumbai, Navi Mumbai, area, project, PIN…"
           value={filters.search}
           onChange={(e) => onChange({ ...filters, search: e.target.value })}
         />

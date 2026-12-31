@@ -7,7 +7,7 @@ Because `.env.local` and live Supabase credentials are not present in the reposi
 ## 1. Create Supabase Project & Enable Extensions
 
 1. Create a new project in [Supabase Dashboard](https://supabase.com/dashboard).
-2. Open **SQL Editor** and run the ordered migrations in `supabase/migrations/` from `0001` through `0012` in sequence:
+2. Open **SQL Editor** and run the ordered migrations in `supabase/migrations/` from `0001` through `0013` in sequence:
    1. `supabase/migrations/0001_extensions_and_enums.sql`
    2. `supabase/migrations/0002_geographical_hierarchy_and_kurla_seed.sql`
    3. `supabase/migrations/0003_buildings_projects_and_listings.sql`
@@ -20,14 +20,18 @@ Because `.env.local` and live Supabase credentials are not present in the reposi
    10. `supabase/migrations/0010_mmr_urban_local_bodies.sql`
    11. `supabase/migrations/0011_rbi_city_hpi_review_queue.sql`
    12. `supabase/migrations/0012_guard_market_observation_source_units.sql`
+   13. `supabase/migrations/0013_property_postal_code.sql`
 
 For a project that already has migrations `0001`–`0010`, apply `0011` and then
-`0012`. If `0011` was already applied, apply only `0012`. Migration `0011` adds
+`0012` and `0013`. If `0011` and `0012` were already applied, apply only
+`0013`. Migration `0011` adds
 two pending city-level RBI HPI review records (Mumbai and Thane, Q2 FY 2026–27),
 a separate verified HPI view, and an admin-only review RPC. These values are
 index points, not rupee-per-square-foot observations. Migration `0012` prevents
 index and non-price sources from entering the ₹/sq ft table and requires source
-evidence for new market observations.
+evidence for new market observations. Migration `0013` adds an optional
+six-digit PIN field for property search; PIN codes are postal areas and are not
+treated as precise valuation zones.
 
 The SQL Editor message **“Success. No rows returned”** is normal after a
 migration or `INSERT` that has no `RETURNING` clause. It does not confirm that

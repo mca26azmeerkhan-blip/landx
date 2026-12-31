@@ -295,8 +295,10 @@ export function PropertyDetailsPage() {
               <div>
                 <p className="font-medium text-text-primary">Approximate Public Location</p>
                 <p className="mt-0.5">
-                  Coords ({property.approximateCoords.lat.toFixed(3)},{' '}
-                  {property.approximateCoords.lng.toFixed(3)}). Exact unit number and ownership documents remain isolated in <code>property_private_details</code>.
+                  {property.approximateCoords.lat != null && property.approximateCoords.lng != null
+                    ? `Coords (${property.approximateCoords.lat.toFixed(3)}, ${property.approximateCoords.lng.toFixed(3)}). `
+                    : 'Public coordinates are not recorded. '}
+                  Exact unit number and ownership documents remain isolated in <code>property_private_details</code>.
                 </p>
               </div>
             </div>

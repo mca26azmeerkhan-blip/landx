@@ -45,7 +45,7 @@ export function PropertyMarketplacePage() {
     <div className="space-y-6">
       <SectionHeader
         title="Property Marketplace"
-        subtitle="Discover Kurla East, Kurla West, and MMR properties with explicit area basis and verification status."
+        subtitle="Search published homes, commercial space, and land across Mumbai, Navi Mumbai, Thane, and the wider MMR."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {isConfigured ? (

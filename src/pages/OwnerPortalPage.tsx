@@ -4,6 +4,7 @@ import { formatInr } from '@/lib/formatters';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { KURLA_GEO_HIERARCHY } from '@/services/kurlaData';
+import { MMR_URBAN_LOCAL_BODIES } from '@/services/mmrCoverage';
 import {
   createDraftListingWithPrivateDetails,
   fetchSellerOrAdminListingsFromDb,
@@ -54,6 +55,7 @@ export function OwnerPortalPage() {
   const [areaUnit, setAreaUnit] = useState<AreaUnit>('sqft');
   const [areaBasis, setAreaBasis] = useState<AreaBasis>('carpet');
   const [approxLabel, setApproxLabel] = useState('Nehru Nagar Vicinity, Kurla East');
+  const [postalCode, setPostalCode] = useState('');
   const [exactAddress, setExactAddress] = useState('');
   const [unitNumber, setUnitNumber] = useState('');
   const [savingDraft, setSavingDraft] = useState(false);
@@ -66,6 +68,10 @@ export function OwnerPortalPage() {
   const kurlaNodes = KURLA_GEO_HIERARCHY.filter(
     (n) => n.level === 'sub_locality' || n.level === 'neighbourhood'
   );
+  const listingGeoOptions = [
+    ...MMR_URBAN_LOCAL_BODIES.map((place) => ({ value: place.slug, label: place.name })),
+    ...kurlaNodes.map((node) => ({ value: node.slug, label: `${node.name} · Kurla` })),
+  ];
 
   const loadMyListings = useCallback(async () => {
     if (!isConfigured || !authUser || !isVerifiedOwner) return;
@@ -121,6 +127,7 @@ export function OwnerPortalPage() {
       areaUnit,
       areaBasis,
       approxLocationLabel: approxLabel,
+      postalCode,
       exactAddress,
       unitNumber,
     });
@@ -134,6 +141,7 @@ export function OwnerPortalPage() {
 
     if (res.ok) {
       setTitle('');
+      setPostalCode('');
       setExactAddress('');
       setUnitNumber('');
       await loadMyListings();
@@ -249,8 +257,13 @@ export function OwnerPortalPage() {
                 <Select
                   label="Locality / Neighbourhood"
                   value={geoSlug}
-                  onChange={(e) => setGeoSlug(e.target.value)}
-                  options={kurlaNodes.map((n) => ({ value: n.slug, label: n.name }))}
+                  onChange={(e) => {
+                    const nextSlug = e.target.value;
+                    setGeoSlug(nextSlug);
+                    const selectedPlace = listingGeoOptions.find((place) => place.value === nextSlug);
+                    if (selectedPlace) setApproxLabel(selectedPlace.label);
+                  }}
+                  options={listingGeoOptions}
                 />
                 <Select
                   label="Intent"
@@ -323,6 +336,18 @@ export function OwnerPortalPage() {
                 onChange={(e) => setApproxLabel(e.target.value)}
                 required
               />
+              <Input
+                label="PIN Code (optional, 6 digits)"
+                inputMode="numeric"
+                autoComplete="postal-code"
+                maxLength={6}
+                placeholder="e.g., 400024"
+                value={postalCode}
+                onChange={(e) => setPostalCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+              />
+              <p className="-mt-2 text-[11px] text-text-muted">
+                Used for postal search. One PIN can cover several distinct price micro-markets.
+              </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Input
                   label="Exact Street Address (Private)"
