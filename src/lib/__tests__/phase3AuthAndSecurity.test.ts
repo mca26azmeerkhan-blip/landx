@@ -53,6 +53,18 @@ describe('Phase 3 Supabase configuration, key safety, and connection probe', () 
     expect(getSupabaseClient()).toBeNull();
   });
 
+  it('blocks a secret in either key variable even when the other key is public', () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://example-project.supabase.co');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'sb_publishable_public_test_key');
+    vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'sb_secret_test_only');
+
+    const env = getEnvConfigStatus();
+    expect(env.isSupabaseConfigured).toBe(false);
+    expect(env.supabaseAnonKey).toBeNull();
+    expect(env.configWarnings.some((warning) => warning.includes('remove service_role'))).toBe(true);
+    expect(getSupabaseClient()).toBeNull();
+  });
+
   it('accepts a legacy anon JWT and rejects malformed key values', () => {
     const encode = (value: object) =>
       btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');

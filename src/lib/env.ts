@@ -90,13 +90,19 @@ export function getEnvConfigStatus(): EnvConfigStatus {
   const anonKey = readPublicEnvString(rawAnonKey);
   const pubKey = readPublicEnvString(rawPubKey);
   const effectiveKey = anonKey ?? pubKey;
+  const anonKeyInspection = inspectSupabasePublicKey(anonKey);
+  const publishableKeyInspection = inspectSupabasePublicKey(pubKey);
+  const secretKeyPresent =
+    (anonKey !== null && anonKeyInspection.kind === 'secret') ||
+    (pubKey !== null && publishableKeyInspection.kind === 'secret');
+  const effectiveKeyInspection = anonKey ? anonKeyInspection : publishableKeyInspection;
   const candidateKeySource = anonKey
     ? 'VITE_SUPABASE_ANON_KEY'
     : pubKey
       ? 'VITE_SUPABASE_PUBLISHABLE_KEY'
       : null;
-  const keyInspection = inspectSupabasePublicKey(effectiveKey);
-  const keySource = keyInspection.kind === 'public' ? candidateKeySource : null;
+  const keySource =
+    effectiveKeyInspection.kind === 'public' && !secretKeyPresent ? candidateKeySource : null;
 
   const mapStyleUrl = normalizeUrl(rawMapStyle);
 
@@ -110,18 +116,18 @@ export function getEnvConfigStatus(): EnvConfigStatus {
     );
   }
 
-  if (effectiveKey && keyInspection.kind === 'secret') {
+  if (secretKeyPresent) {
     warnings.push(
-      'Blocked a Supabase secret key in frontend env vars: service_role / sb_secret keys must never be exposed in browser code.'
+      'Blocked a Supabase secret key in frontend env vars: remove service_role / sb_secret keys from every VITE_* variable.'
     );
-  } else if (effectiveKey && keyInspection.kind === 'invalid') {
+  } else if (effectiveKey && effectiveKeyInspection.kind === 'invalid') {
     warnings.push(
       'The Supabase key is not a recognized public anon JWT or sb_publishable key.'
     );
   }
 
   const isSupabaseConfigured =
-    Boolean(supabaseUrl) && keyInspection.kind === 'public';
+    Boolean(supabaseUrl) && effectiveKeyInspection.kind === 'public' && !secretKeyPresent;
 
   let supabaseHostPreview: string | null = null;
   if (supabaseUrl) {
@@ -137,7 +143,8 @@ export function getEnvConfigStatus(): EnvConfigStatus {
 
   return {
     supabaseUrl,
-    supabaseAnonKey: keyInspection.kind === 'public' ? effectiveKey : null,
+    supabaseAnonKey:
+      effectiveKeyInspection.kind === 'public' && !secretKeyPresent ? effectiveKey : null,
     keySource,
     mapStyleUrl,
     appMode,

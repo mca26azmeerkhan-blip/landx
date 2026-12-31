@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatArea, formatInr, formatSignedPercent } from '@/lib/formatters';
 import { deriveConfidenceLevel, validateIndexSeriesIntegrity } from '@/lib/marketGuards';
 import { getBackendAvailability, getSupabaseClient, resetSupabaseClientForTests } from '@/lib/supabase';
@@ -78,6 +78,18 @@ describe('market integrity guards', () => {
 });
 
 describe('supabase readiness and route registry', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_SUPABASE_URL', '');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', '');
+    vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', '');
+    resetSupabaseClientForTests();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetSupabaseClientForTests();
+  });
+
   it('returns null supabase client cleanly when env variables are absent', () => {
     resetSupabaseClientForTests();
     expect(getSupabaseClient()).toBeNull();
