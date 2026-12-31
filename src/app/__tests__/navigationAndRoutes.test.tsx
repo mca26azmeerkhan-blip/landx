@@ -29,7 +29,7 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     { path: '/calculator', heading: /Investment Calculator/i },
     { path: '/compare', heading: /Property Comparison/i },
     { path: '/intelligence', heading: /Investment Intelligence Scanner/i },
-    { path: '/map', heading: /Map Explorer — Kurla East & West/i },
+    { path: '/map', heading: /Map Explorer — Mumbai Metropolitan Region/i },
     { path: '/owner', heading: /Owner Portal/i },
     { path: '/builder', heading: /Builder Portal/i },
     { path: '/investor', heading: /Investor Dashboard/i },
@@ -65,6 +65,19 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
       'aria-pressed',
       'false'
     );
+  });
+
+  it('shows the MMR directory on the map first and can switch to detailed Kurla places', async () => {
+    const user = userEvent.setup();
+    renderAtRoute('/map');
+    expect(screen.getByText('MMR Urban Local Body Map')).toBeInTheDocument();
+    expect(screen.getAllByText('Greater Mumbai').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Khalapur').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Nehru Nagar')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Kurla Pilot' }));
+    expect(screen.getByText('Kurla East & West Pilot Map')).toBeInTheDocument();
+    expect(screen.getAllByText('Nehru Nagar').length).toBeGreaterThanOrEqual(1);
   });
 
   it('returns Kurla East, Kurla West, neighbourhoods, and projects when searching "Kurla"', async () => {

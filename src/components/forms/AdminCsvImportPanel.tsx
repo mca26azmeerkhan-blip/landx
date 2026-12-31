@@ -369,7 +369,7 @@ export function AdminCsvImportPanel() {
               {verifiedObservations.length} approved)
             </CardTitle>
             <CardDescription>
-              Approving staged observations populates segregated Kurla East &amp; West analytical series immediately.
+              Approved observations appear in the matching MMR/locality series when the selected geography, price type, category, and area basis match.
             </CardDescription>
           </div>
         </CardHeader>

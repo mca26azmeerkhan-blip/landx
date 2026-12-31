@@ -7,6 +7,12 @@ not evidence that LANDX has prices for it. The current Kurla neighbourhood
 profiles are the pilot. Other MMR areas can be staged through the admin import
 form once their geography rows exist in Supabase.
 
+The Map Explorer now opens on those 19 MMR directory entries using approximate
+public town-centre references. It does not draw municipal boundaries or claim
+market-data coverage. The Kurla Pilot switch opens the more detailed public-place
+view. Each MMR map feature links to its coordinate reference, and OpenStreetMap
+attribution remains visible with the basemap.
+
 Synthetic showcase values are a separate frontend dataset. They are opt-in,
 labelled as demo, and never enter the verified observation view. The map's demo
 listing pins are also hidden until demo listings are explicitly turned on.

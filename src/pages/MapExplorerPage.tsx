@@ -6,15 +6,15 @@ import { useMarketObservations } from '@/hooks/useMarketObservations';
 
 export function MapExplorerPage() {
   const { showDemoShowcase } = useMarketObservations();
-  const [selectedDivision, setSelectedDivision] = useState<'all' | 'kurla-east' | 'kurla-west'>(
-    'all'
-  );
+  const [selectedDivision, setSelectedDivision] = useState<
+    'mmr' | 'all' | 'kurla-east' | 'kurla-west'
+  >('mmr');
 
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Map Explorer — Kurla East & West"
-        subtitle="Explore public places and approximate pilot locations on a geographic street map."
+        title="Map Explorer — Mumbai Metropolitan Region"
+        subtitle="Explore approximate public town-centre references across MMR and detailed public places in the Kurla pilot."
       />
 
       {showDemoShowcase ? (

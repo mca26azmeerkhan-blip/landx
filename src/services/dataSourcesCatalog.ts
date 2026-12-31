@@ -7,6 +7,22 @@ import type { DataSourceSpec } from '@/types/kurla';
  */
 export const DATA_SOURCES_CATALOG: DataSourceSpec[] = [
   {
+    code: 'MMRDA_URBAN_DIRECTORY',
+    name: 'MMRDA Urban Local Body Directory',
+    category: 'Administrative Geography Reference',
+    officialUrl: 'https://www.mmrda.maharashtra.gov.in/en/about-us/about-mmr',
+    availableData:
+      'Published names and administrative classes for urban local bodies in the Mumbai Metropolitan Region.',
+    geographicCoverage: 'Mumbai Metropolitan Region urban local bodies; MMR also includes more than 1,000 villages.',
+    accessMethod: 'Public MMRDA reference page; map town-centre points link to their public coordinate references.',
+    apiAvailability: 'No unified public boundary or coordinate API is claimed by LANDX.',
+    licenseRestrictions: 'Administrative names are shown as directory information; OpenStreetMap-based map data keeps visible attribution.',
+    updateFrequency: 'Check the MMRDA page when its published directory changes.',
+    limitations:
+      'Town-centre points are approximate public references, not municipal boundaries, project locations, or evidence of market-data coverage.',
+    integrationStatus: 'Public Reference Only',
+  },
+  {
     code: 'IGR_EASR',
     name: 'Maharashtra IGR & e-ASR (Ready Reckoner)',
     category: 'Government Reference & Stamp Valuation',
