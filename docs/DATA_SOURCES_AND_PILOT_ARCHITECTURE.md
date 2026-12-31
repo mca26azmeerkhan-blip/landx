@@ -20,3 +20,7 @@
 - `0003_buildings_projects_and_listings.sql`: `profiles`, `user_roles`, `projects_buildings`, `properties`, and privacy-isolated `property_private_details`.
 - `0004_data_sources_and_market_observations.sql`: `price_sources`, `data_import_jobs`, `market_observations` with `chk_synthetic_type_consistency`, and `v_verified_locality_observations` view excluding `synthetic_demo` and unverified rows.
 - `0005_rls_security_policies.sql`: Row-Level Security policies on every table using `SECURITY DEFINER` `auth_has_role()`.
+- `0010_mmr_urban_local_bodies.sql`: Adds MMRDA-listed urban local body names and guards observation geography levels.
+- `0011_rbi_city_hpi_review_queue.sql`: Stores RBI city HPI in its own index-point table and review queue, separate from INR/sq ft market observations. The initial Mumbai and Thane Q2 FY 2026-27 rows are pending review because the quarter is provisional and the exact city series should be confirmed in RBI DBIE before approval.
+
+RBI HPI covers Mumbai and Thane at city level. It does not provide Kurla East/West or all 18 MMR urban local bodies. Do not copy HPI index points into `market_observations.price_per_sqft_inr`; the two measurements have different units and geographic coverage.

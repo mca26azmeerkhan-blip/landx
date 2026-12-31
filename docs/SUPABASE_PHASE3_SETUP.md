@@ -18,6 +18,13 @@ Because `.env.local` and live Supabase credentials are not present in the reposi
    8. `supabase/migrations/0008_seed_sources_and_kurla_reference_records.sql`
    9. `supabase/migrations/0009_phase3_rls_and_storage_policies.sql`
 
+For a project that already has migrations `0001`–`0010`, apply only
+`supabase/migrations/0011_rbi_city_hpi_review_queue.sql`. It adds two pending
+city-level RBI HPI review records (Mumbai and Thane, Q2 FY 2026–27), a separate
+verified HPI view, and an admin-only review RPC. These values are index points,
+not rupee-per-square-foot observations. Confirm the primary RBI DBIE series
+before approving them; the rows are intentionally staged as pending.
+
 ---
 
 ## 2. Configure Authentication Redirect URLs

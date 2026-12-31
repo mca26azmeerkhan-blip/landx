@@ -4,6 +4,7 @@ import { formatInr } from '@/lib/formatters';
 import { useMarketObservations } from '@/hooks/useMarketObservations';
 import { MMR_URBAN_LOCAL_BODIES } from '@/services/mmrCoverage';
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, SectionHeader, StatTile } from '@/components/common';
+import { RbiHpiPanel } from '@/components/market/RbiHpiPanel';
 
 export function MarketDashboardPage() {
   const { verifiedObservations, loadingObservations, persistenceMode } = useMarketObservations();
@@ -61,6 +62,8 @@ export function MarketDashboardPage() {
           icon={<MapPinned className="h-3.5 w-3.5 text-warning" aria-hidden="true" />}
         />
       </section>
+
+      <RbiHpiPanel />
 
       <details id="mmr-coverage" className="rounded-xl border border-border bg-panel/80 px-4 py-3">
         <summary className="cursor-pointer text-sm font-semibold text-text-primary">

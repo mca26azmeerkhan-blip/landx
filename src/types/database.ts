@@ -479,6 +479,53 @@ export interface Database {
         };
         Relationships: [];
       };
+      housing_price_index_observations: {
+        Row: {
+          id: string;
+          source_id: string;
+          geography_label: string;
+          geography_scope: 'city';
+          fiscal_year: string;
+          quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4';
+          period_start: string;
+          period_end: string;
+          base_year: string;
+          index_value: number;
+          is_provisional: boolean;
+          source_url: string;
+          supporting_source_url: string | null;
+          source_citation: string;
+          notes: string | null;
+          verification_status: 'unverified' | 'pending' | 'verified' | 'rejected';
+          reviewed_by: string | null;
+          reviewed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          source_id: string;
+          geography_label: string;
+          geography_scope?: 'city';
+          fiscal_year: string;
+          quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4';
+          period_start: string;
+          period_end: string;
+          base_year: string;
+          index_value: number;
+          is_provisional?: boolean;
+          source_url: string;
+          supporting_source_url?: string | null;
+          source_citation: string;
+          notes?: string | null;
+          verification_status?: 'unverified' | 'pending' | 'verified' | 'rejected';
+        };
+        Update: {
+          index_value?: number;
+          is_provisional?: boolean;
+          notes?: string | null;
+          verification_status?: 'unverified' | 'pending' | 'verified' | 'rejected';
+        };
+        Relationships: [];
+      };
       enquiries: {
         Row: {
           id: string;
@@ -610,6 +657,27 @@ export interface Database {
         };
         Relationships: [];
       };
+      v_verified_housing_price_index_observations: {
+        Row: {
+          id: string;
+          geography_label: string;
+          geography_scope: 'city';
+          fiscal_year: string;
+          quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4';
+          period_start: string;
+          period_end: string;
+          base_year: string;
+          index_value: number;
+          is_provisional: boolean;
+          source_url: string;
+          supporting_source_url: string | null;
+          source_citation: string;
+          notes: string | null;
+          source_code: string;
+          source_name: string;
+        };
+        Relationships: [];
+      };
     };
     Functions: {
       fn_request_seller_role: {
@@ -646,6 +714,13 @@ export interface Database {
         Returns: undefined;
       };
       fn_admin_review_observation: {
+        Args: {
+          p_observation_id: string;
+          p_approve: boolean;
+        };
+        Returns: undefined;
+      };
+      fn_admin_review_hpi_observation: {
         Args: {
           p_observation_id: string;
           p_approve: boolean;

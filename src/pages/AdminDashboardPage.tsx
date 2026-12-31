@@ -34,6 +34,7 @@ import {
   type DataTableColumn,
 } from '@/components/common';
 import { AdminCsvImportPanel } from '@/components/forms/AdminCsvImportPanel';
+import { AdminHpiReviewQueue } from '@/components/forms/AdminHpiReviewQueue';
 import { RoleBoundaryBanner } from '@/components/investment/RoleBoundaryBanner';
 
 export function AdminDashboardPage() {
@@ -173,6 +174,7 @@ export function AdminDashboardPage() {
 
       {/* Interactive Admin CSV Import & Manual Verification Workflow */}
       <AdminCsvImportPanel />
+      <AdminHpiReviewQueue isAdmin={isAdmin} />
 
       {/* Live Seller Role Requests & Property Moderation Queues */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
