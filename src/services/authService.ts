@@ -57,17 +57,23 @@ export async function fetchUserProfileAndRoles(userId: string): Promise<{
   return { profile, roles, requests };
 }
 
-export async function fetchAllPendingRoleRequests(): Promise<SellerRoleRequestRecord[]> {
+export async function fetchAllPendingRoleRequests(): Promise<{
+  ok: boolean;
+  requests: SellerRoleRequestRecord[];
+  error?: string;
+}> {
   const client = getSupabaseClient();
-  if (!client) return [];
+  if (!client) return { ok: false, requests: [], error: 'Supabase is not configured.' };
 
   const { data, error } = await client
     .from('seller_role_requests')
     .select('*')
     .order('created_at', { ascending: false });
 
-  if (error || !data) return [];
-  return data.map((row) => ({
+  if (error || !data) {
+    return { ok: false, requests: [], error: error?.message ?? 'Could not load role review requests.' };
+  }
+  return { ok: true, requests: data.map((row) => ({
     id: row.id,
     userId: row.user_id,
     requestedRole: row.requested_role,
@@ -77,7 +83,7 @@ export async function fetchAllPendingRoleRequests(): Promise<SellerRoleRequestRe
     status: row.status,
     reviewerNotes: row.reviewer_notes,
     createdAt: row.created_at,
-  }));
+  })) };
 }
 
 export async function adminReviewRoleRequestDb(

@@ -1,10 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   Bookmark,
   ChevronRight,
-  Database,
   MapPin,
   TrainFront,
 } from 'lucide-react';
@@ -15,10 +14,12 @@ import {
 } from '@/lib/formatters';
 import { PRICE_TYPE_LABELS } from '@/lib/marketGuards';
 import { buildSegregatedSeries, computeGrossRentalYieldPct } from '@/lib/timeSeries';
-import { useDemoSession } from '@/hooks/useDemoSession';
+import { useWorkspaceSession } from '@/hooks/useWorkspaceSession';
 import { useMarketObservations } from '@/hooks/useMarketObservations';
 import { useToast } from '@/hooks/useToast';
-import { DEMO_LISTINGS } from '@/services/demoData';
+import { useAuth } from '@/hooks/useAuth';
+import { fetchPublishedPropertiesFromDb } from '@/services/marketplaceDbService';
+import { DEFAULT_PROPERTY_FILTERS, type PropertyListing } from '@/types/property';
 import {
   KURLA_CONNECTIVITY_POIS,
   KURLA_GEO_HIERARCHY,
@@ -41,7 +42,6 @@ import {
   StatTile,
 } from '@/components/common';
 import { ComparisonHistoryChart } from '@/components/charts/ComparisonHistoryChart';
-import { DemoNoticeBanner } from '@/components/investment/DemoNoticeBanner';
 import { ProjectDirectoryPanel } from '@/components/marketplace/ProjectDirectoryPanel';
 import { PropertyCard } from '@/components/marketplace/PropertyCard';
 
@@ -50,51 +50,64 @@ export function LocalityIntelligencePage() {
   const navigate = useNavigate();
   const { data: allLocalities } = getLocalityProfiles();
   const { data: locality } = getLocalityBySlug(slug ?? 'kurla-east');
-  const { watchlistLocalitySlugs, toggleWatchLocality } = useDemoSession();
-  const {
-    verifiedObservations,
-    demoObservations,
-    showDemoShowcase,
-    setShowDemoShowcase,
-  } = useMarketObservations();
+  const { watchlistLocalitySlugs, toggleWatchLocality } = useWorkspaceSession();
+  const { verifiedObservations } = useMarketObservations();
+  const { isConfigured } = useAuth();
   const { pushToast } = useToast();
 
   const [category, setCategory] = useState<PropertyCategory>('Residential');
   const [priceType, setPriceType] = useState<PriceType>('transaction');
   const [timeRange, setTimeRange] = useState<TimeRangeKey>('5Y');
+  const [localityListings, setLocalityListings] = useState<PropertyListing[]>([]);
+  const localitySlug = locality?.slug;
 
   const isKurlaPilot =
     locality?.slug === 'kurla-east' || locality?.slug === 'kurla-west';
 
-  const activePriceType: PriceType = showDemoShowcase ? 'synthetic_demo' : priceType;
-  const activePool = showDemoShowcase ? demoObservations : verifiedObservations;
+  const activePriceType = priceType;
+
+  useEffect(() => {
+    let active = true;
+    if (!isConfigured || !localitySlug) {
+      setLocalityListings([]);
+      return () => { active = false; };
+    }
+    void fetchPublishedPropertiesFromDb({ ...DEFAULT_PROPERTY_FILTERS, localitySlug })
+      .then((result) => {
+        if (active) setLocalityListings(result.ok ? result.listings : []);
+      })
+      .catch(() => {
+        if (active) setLocalityListings([]);
+      });
+    return () => { active = false; };
+  }, [isConfigured, localitySlug]);
 
   const capitalSeries = useMemo(() => {
     if (!locality) return null;
-    return buildSegregatedSeries(activePool, {
+    return buildSegregatedSeries(verifiedObservations, {
       geoSlug: locality.slug,
       geoName: locality.name,
       category,
       priceType: activePriceType,
       metric: 'price',
       timeRange,
-      allowSyntheticShowcase: showDemoShowcase,
+      allowSyntheticShowcase: false,
     });
-  }, [activePool, activePriceType, category, locality, showDemoShowcase, timeRange]);
+  }, [activePriceType, category, locality, timeRange, verifiedObservations]);
 
   const rentalSeries = useMemo(() => {
     if (!locality) return null;
-    const rentType: PriceType = showDemoShowcase ? 'synthetic_demo' : 'rental';
-    return buildSegregatedSeries(activePool, {
+    const rentType: PriceType = 'rental';
+    return buildSegregatedSeries(verifiedObservations, {
       geoSlug: locality.slug,
       geoName: locality.name,
       category,
       priceType: rentType,
       metric: 'rent',
       timeRange,
-      allowSyntheticShowcase: showDemoShowcase,
+      allowSyntheticShowcase: false,
     });
-  }, [activePool, category, locality, showDemoShowcase, timeRange]);
+  }, [category, locality, timeRange, verifiedObservations]);
 
   if (!locality) {
     return (
@@ -118,10 +131,6 @@ export function LocalityIntelligencePage() {
   );
   const roads = KURLA_VERIFIED_ROADS.filter((r) => r.subLocalitySlug === locality.slug);
   const pois = KURLA_CONNECTIVITY_POIS.filter((p) => p.subLocalitySlug === locality.slug);
-  const localityListings = showDemoShowcase
-    ? DEMO_LISTINGS.filter((l) => l.localitySlug === locality.slug)
-    : [];
-
   const grossYieldPct = computeGrossRentalYieldPct(
     rentalSeries?.latestValue ?? null,
     capitalSeries?.latestValue ?? null
@@ -157,14 +166,6 @@ export function LocalityIntelligencePage() {
               />
             </div>
             <Button
-              size="sm"
-              variant={showDemoShowcase ? 'primary' : 'outline'}
-              onClick={() => setShowDemoShowcase(!showDemoShowcase)}
-              leftIcon={<Database className="h-3.5 w-3.5" aria-hidden="true" />}
-            >
-              {showDemoShowcase ? 'DEMO DATA Active' : 'Show DEMO DATA'}
-            </Button>
-            <Button
               variant={isWatched ? 'primary' : 'outline'}
               size="sm"
               onClick={handleWatchToggle}
@@ -193,7 +194,6 @@ export function LocalityIntelligencePage() {
         <span className="text-text-primary font-semibold">{locality.name}</span>
       </nav>
 
-      {showDemoShowcase ? <DemoNoticeBanner /> : null}
 
       {/* Segment & Price Type Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -224,14 +224,12 @@ export function LocalityIntelligencePage() {
           <div className="w-56">
             <Select
               aria-label="Price type filter"
-              disabled={showDemoShowcase}
               value={activePriceType}
               onChange={(e) => setPriceType(e.target.value as PriceType)}
               options={[
                 { value: 'transaction', label: 'Registered Transaction' },
                 { value: 'asking', label: 'Asking Price' },
                 { value: 'government_reference', label: 'Govt Reference (e-ASR)' },
-                ...(showDemoShowcase ? [{ value: 'synthetic_demo', label: 'DEMO DATA (Synthetic)' }] : []),
               ]}
             />
           </div>
@@ -247,12 +245,9 @@ export function LocalityIntelligencePage() {
           compact
           icon={<AlertCircle className="h-5 w-5 text-warning" aria-hidden="true" />}
           title={`Insufficient ${category} data for ${locality.name}`}
-          description={`No approved ${PRICE_TYPE_LABELS[activePriceType]} observations exist for ${locality.name} (${category}). LANDX refuses to fabricate prices. Stage real observations via Admin CSV Importer or toggle Show DEMO DATA to preview chart geometry.`}
+          description={`No approved ${PRICE_TYPE_LABELS[activePriceType]} observations exist for ${locality.name} (${category}). LANDX refuses to fabricate prices. Stage source-backed observations through Admin CSV Import.`}
           action={
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="primary" onClick={() => setShowDemoShowcase(true)}>
-                Preview Segregated DEMO DATA
-              </Button>
               <Link to="/admin">
                 <Button size="sm" variant="outline">Import CSV Data</Button>
               </Link>
@@ -266,8 +261,8 @@ export function LocalityIntelligencePage() {
             value={`${formatInr(capitalSeries.latestValue)}/sq ft`}
             deltaText={capitalMove.text}
             direction={capitalMove.direction}
-            badgeText={capitalSeries.isSyntheticDemo ? 'DEMO DATA' : 'VERIFIED'}
-            badgeVariant={capitalSeries.isSyntheticDemo ? 'demo' : 'positive'}
+            badgeText="VERIFIED"
+            badgeVariant="positive"
             meta={`Latest date: ${capitalSeries.points[capitalSeries.points.length - 1]?.time}`}
           />
           <StatTile
@@ -277,22 +272,22 @@ export function LocalityIntelligencePage() {
                 ? `${formatInr(rentalSeries.latestValue)}/sq ft/mo`
                 : 'Insufficient Data'
             }
-            badgeText={rentalSeries?.isSyntheticDemo ? 'DEMO' : rentalSeries?.latestValue ? 'RENTAL' : 'N/A'}
-            badgeVariant={rentalSeries?.latestValue ? (rentalSeries.isSyntheticDemo ? 'demo' : 'info') : 'insufficient'}
+            badgeText={rentalSeries?.latestValue ? 'RENTAL' : 'N/A'}
+            badgeVariant={rentalSeries?.latestValue ? 'info' : 'insufficient'}
             meta="Strictly isolated rental observation series"
           />
           <StatTile
             label="Calculated Gross Yield"
             value={grossYieldPct !== null ? `${grossYieldPct.toFixed(2)}%` : 'Insufficient Data'}
-            badgeText={grossYieldPct !== null ? (showDemoShowcase ? 'DEMO' : 'COMPUTED') : 'N/A'}
-            badgeVariant={grossYieldPct !== null ? (showDemoShowcase ? 'demo' : 'positive') : 'insufficient'}
+            badgeText={grossYieldPct !== null ? 'COMPUTED' : 'N/A'}
+            badgeVariant={grossYieldPct !== null ? 'positive' : 'insufficient'}
             meta="Computed only when matching rent & price exist"
           />
           <StatTile
             label="Sample Observations & Activity"
             value={`${capitalSeries.points.reduce((sum, p) => sum + p.sampleCount, 0)} records`}
-            badgeText={showDemoShowcase ? 'DEMO' : 'OBSERVED'}
-            badgeVariant={showDemoShowcase ? 'demo' : 'neutral'}
+            badgeText="OBSERVED"
+            badgeVariant="neutral"
             meta={`Over ${capitalSeries.points.length} reported period(s)`}
           />
         </div>
@@ -404,9 +399,7 @@ export function LocalityIntelligencePage() {
           <div>
             <CardTitle>Property Listings in {locality.name}</CardTitle>
             <CardDescription>
-              {showDemoShowcase
-                ? `Synthetic showcase listings for ${locality.name}; these are not active market offers.`
-                : `Approved live database listings for ${locality.name}. Demo listings are hidden.`}
+              `Approved live database listings for ${locality.name}.`
             </CardDescription>
           </div>
           <Link to="/marketplace" className="text-xs font-medium text-info hover:underline">
@@ -418,7 +411,7 @@ export function LocalityIntelligencePage() {
             <EmptyState
               compact
               title={`No live listings published for ${locality.name}`}
-              description="Approved database listings will appear here. Turn on demo showcase only to preview synthetic examples."
+              description="No Admin-approved live listings have been published for this locality yet."
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -7,7 +7,7 @@ import {
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import type { RoleApprovalStatus, UserRole, UserRoleContext } from '@/types/auth';
-import type { MarketObservationRecord } from '@/types/kurla';
+import type { MarketObservationRecord, ObservationGeoOption } from '@/types/kurla';
 import type { NotificationItem, ToastMessage } from '@/types/ui';
 import {
   getLocalIsoDate,
@@ -15,15 +15,10 @@ import {
   parseMarketObservationCsv,
 } from '@/lib/csvImporter';
 import { getSupabaseClient } from '@/lib/supabase';
+import { getAuthRedirectUrl } from '@/lib/authRedirect';
 import { fetchUserProfileAndRoles } from '@/services/authService';
 import { DATA_SOURCES_CATALOG } from '@/services/dataSourcesCatalog';
-import { MMR_URBAN_LOCAL_BODIES } from '@/services/mmrCoverage';
-import { INITIAL_SYSTEM_NOTIFICATIONS } from '@/services/demoData';
-import {
-  INITIAL_VERIFIED_OBSERVATIONS,
-  KURLA_DEMO_SHOWCASE_OBSERVATIONS,
-  KURLA_GEO_HIERARCHY,
-} from '@/services/kurlaData';
+import { INITIAL_VERIFIED_OBSERVATIONS } from '@/services/kurlaData';
 import {
   loadObservationsFromSupabase,
   persistCsvBatchToSupabase,
@@ -42,7 +37,7 @@ import {
   type SellerRoleRequestRecord,
   type UserProfileRecord,
 } from '@/hooks/useAuth';
-import { DemoSessionContext, type DemoSessionContextValue } from '@/hooks/useDemoSession';
+import { WorkspaceSessionContext, type WorkspaceSessionContextValue } from '@/hooks/useWorkspaceSession';
 import {
   MarketObservationsContext,
   type ImportJobSummary,
@@ -161,7 +156,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
         password,
         options: {
           data: { full_name: fullName },
-          emailRedirectTo: `${window.location.origin}/login?confirmed=1`,
+          emailRedirectTo: getAuthRedirectUrl('/login?confirmed=1'),
         },
       });
       if (error) {
@@ -203,7 +198,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
       if (error?.code === 'email_not_confirmed') {
         return {
           ok: false,
-          code: error.code,
+          code: error?.code,
           message: 'This account email is not confirmed. Open the confirmation link from Supabase Auth, or resend it below. Use the exact email entered during registration.',
         };
       }
@@ -211,7 +206,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
         return {
           ok: false,
           code: error.code,
-          message: 'Email or password did not match. If your registration showed “email rate limit exceeded”, the account may not have been created. Check Supabase Authentication → Users: if there is no row, configure SMTP or wait for the email limit to reset, then register once; if the row is unconfirmed, resend its confirmation; if it is confirmed, reset the password.',
+          message: 'Email or password did not match. If this account is confirmed, use “Forgot password?” below to set a new password for this exact email, then sign in again. Admin access is separate from your password.',
         };
       }
       if (error) return { ok: false, code: error.code, message: error.message };
@@ -232,7 +227,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
       const { error } = await client.auth.resend({
         type: 'signup',
         email: normalizedEmail,
-        options: { emailRedirectTo: `${window.location.origin}/login?confirmed=1` },
+        options: { emailRedirectTo: getAuthRedirectUrl('/login?confirmed=1') },
       });
       if (error?.code === 'over_email_send_rate_limit' || /email rate limit exceeded/i.test(error?.message ?? '')) {
         return {
@@ -268,8 +263,19 @@ function AuthProvider({ children }: { children: ReactNode }) {
         return { ok: false, message: 'Supabase credentials are not configured.' };
       }
       const { error } = await client.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/reset-password`,
+        redirectTo: getAuthRedirectUrl('/reset-password'),
       });
+      if (
+        error?.code === 'over_email_send_rate_limit' ||
+        /email rate limit exceeded/i.test(error?.message ?? '')
+      ) {
+        return {
+          ok: false,
+          code: error?.code,
+          message:
+            'Supabase has temporarily limited recovery emails. Stop retrying and wait up to an hour, or configure custom SMTP in Supabase Auth settings. Then request one new reset email from the live LANDX site.',
+        };
+      }
       if (error) return { ok: false, message: error.message };
       return {
         ok: true,
@@ -402,22 +408,14 @@ function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-function DemoSessionProvider({ children }: { children: ReactNode }) {
+function WorkspaceSessionProvider({ children }: { children: ReactNode }) {
   const { isConfigured, authUser, profile, primaryRole, ownerRequestStatus, builderRequestStatus } =
     useAuth();
 
-  const [watchlistPropertyIds, setWatchlistPropertyIds] = useState<string[]>(
-    isConfigured ? [] : ['demo-kurla-01']
-  );
-  const [watchlistLocalitySlugs, setWatchlistLocalitySlugs] = useState<string[]>(
-    isConfigured ? [] : ['kurla-east', 'kurla-west']
-  );
-  const [comparePropertyIds, setComparePropertyIds] = useState<string[]>(
-    isConfigured ? [] : ['demo-kurla-01', 'demo-kurla-02']
-  );
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
-    INITIAL_SYSTEM_NOTIFICATIONS
-  );
+  const [watchlistPropertyIds, setWatchlistPropertyIds] = useState<string[]>([]);
+  const [watchlistLocalitySlugs, setWatchlistLocalitySlugs] = useState<string[]>([]);
+  const [comparePropertyIds, setComparePropertyIds] = useState<string[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
   useEffect(() => {
     if (!isConfigured) return;
@@ -434,7 +432,7 @@ function DemoSessionProvider({ children }: { children: ReactNode }) {
 
   const userContext = useMemo<UserRoleContext>(
     () => ({
-      id: authUser?.id ?? 'guest-demo-buyer',
+      id: authUser?.id ?? '',
       displayName: profile?.fullName || authUser?.email?.split('@')[0] || 'Guest Investor',
       email: authUser?.email ?? null,
       baseRole: 'buyer_investor',
@@ -442,12 +440,10 @@ function DemoSessionProvider({ children }: { children: ReactNode }) {
       ownerApproval: ownerRequestStatus,
       builderApproval: builderRequestStatus,
       isAuthenticated: Boolean(authUser),
-      isDemoSession: !isConfigured || !authUser,
     }),
     [
       authUser,
       builderRequestStatus,
-      isConfigured,
       ownerRequestStatus,
       primaryRole,
       profile?.fullName,
@@ -512,7 +508,7 @@ function DemoSessionProvider({ children }: { children: ReactNode }) {
     [notifications]
   );
 
-  const value = useMemo<DemoSessionContextValue>(
+  const value = useMemo<WorkspaceSessionContextValue>(
     () => ({
       user: userContext,
       watchlistPropertyIds,
@@ -541,7 +537,7 @@ function DemoSessionProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  return <DemoSessionContext.Provider value={value}>{children}</DemoSessionContext.Provider>;
+  return <WorkspaceSessionContext.Provider value={value}>{children}</WorkspaceSessionContext.Provider>;
 }
 
 function MarketObservationsProvider({ children }: { children: ReactNode }) {
@@ -553,21 +549,19 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
   );
   const [pendingObservations, setPendingObservations] = useState<MarketObservationRecord[]>([]);
   const [importJobs, setImportJobs] = useState<ImportJobSummary[]>([]);
+  const [observationGeoNodes, setObservationGeoNodes] = useState<ObservationGeoOption[]>([]);
   const [loadingObservations, setLoadingObservations] = useState(false);
-  const [persistenceMode, setPersistenceMode] = useState<'supabase' | 'local-session'>(
+  const [persistenceMode, setPersistenceMode] = useState<
+    'supabase' | 'local-session' | 'unavailable'
+  >(
     'local-session'
   );
-  const [showDemoShowcase, setShowDemoShowcase] = useState(false);
+  const [observationLoadError, setObservationLoadError] = useState<string | null>(null);
+  const [adminQueueLoadError, setAdminQueueLoadError] = useState<string | null>(null);
 
   const validGeoNodes = useMemo(
-    () =>
-      new Map([
-        ...KURLA_GEO_HIERARCHY.map((n) => [n.slug, { name: n.name, level: n.level }] as const),
-        ...MMR_URBAN_LOCAL_BODIES.map(
-          (n) => [n.slug, { name: n.name, level: n.locationLevel }] as const
-        ),
-      ]),
-    []
+    () => new Map(observationGeoNodes.map((node) => [node.slug, { name: node.name, level: node.level }] as const)),
+    [observationGeoNodes]
   );
   const validSources = useMemo(
     () => new Map(DATA_SOURCES_CATALOG.map((s) => [s.code, s.name])),
@@ -577,6 +571,12 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
   const reloadObservations = useCallback(async () => {
     if (!isConfigured) {
       setPersistenceMode('local-session');
+      setObservationLoadError(null);
+      setAdminQueueLoadError(null);
+      setVerifiedObservations([]);
+      setPendingObservations([]);
+      setImportJobs([]);
+      setObservationGeoNodes([]);
       return;
     }
     setLoadingObservations(true);
@@ -584,11 +584,25 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
     setLoadingObservations(false);
     if (res.connected) {
       setPersistenceMode('supabase');
+      setObservationLoadError(null);
       setVerifiedObservations(res.verified);
-      setPendingObservations(res.pending);
-      setImportJobs(res.importJobs);
+      setObservationGeoNodes(isAdmin ? res.geoNodes : []);
+      setAdminQueueLoadError(res.adminQueueError);
+      if (!res.adminQueueError) {
+        setPendingObservations(res.pending);
+        setImportJobs(res.importJobs);
+      } else {
+        setPendingObservations([]);
+        setImportJobs([]);
+      }
     } else {
-      setPersistenceMode('local-session');
+      setPersistenceMode('unavailable');
+      setObservationLoadError(res.error ?? 'Could not connect to Supabase market data.');
+      setAdminQueueLoadError(null);
+      setVerifiedObservations([]);
+      setPendingObservations([]);
+      setImportJobs([]);
+      setObservationGeoNodes([]);
     }
   }, [isAdmin, isConfigured]);
 
@@ -607,49 +621,60 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
           allowSyntheticRows: false,
         });
 
-        if (isConfigured && authUser && isAdmin && summary.accepted.length > 0) {
-          const dbRes = await persistCsvBatchToSupabase({
-            fileName,
-            userId: authUser.id,
-            totalRows: summary.totalRows,
-            rejectedCount: summary.errors.length,
-            validationErrors: summary.errors.map((e) => `Row ${e.rowNumber}: ${e.message}`),
-            accepted: summary.accepted,
-          });
-          if (dbRes.ok) {
-            await reloadObservations();
-            return { ...summary, persistenceStatus: 'supabase' };
-          }
+        // A header-only template is a validation attempt, not an import job.
+        if (summary.totalRows === 0) {
+          return { ...summary, persistenceStatus: 'not-imported' };
+        }
+
+        if (
+          !isConfigured || !authUser || !isAdmin || persistenceMode !== 'supabase' ||
+          adminQueueLoadError || validGeoNodes.size === 0
+        ) {
           return {
             ...summary,
             persistenceStatus: 'failed',
-            persistenceError: dbRes.error ?? 'Could not save the import to Supabase.',
+            persistenceError: adminQueueLoadError
+              ? `Live admin data is unavailable: ${adminQueueLoadError}`
+              : !isConfigured || !authUser || !isAdmin
+                ? 'A live Supabase session with the server-verified admin role is required. Nothing was saved locally.'
+                : validGeoNodes.size === 0
+                  ? 'No live geography records are loaded. Nothing was saved.'
+                  : 'Live Supabase is not ready. Nothing was saved locally.',
           };
         }
 
-        if (summary.accepted.length > 0) {
-          setPendingObservations((prev) => [...summary.accepted, ...prev]);
+        if (summary.accepted.length === 0) {
+          return {
+            ...summary,
+            persistenceStatus: 'failed',
+            persistenceError: 'No valid rows were saved. Correct the row validation issues and try again.',
+          };
         }
 
-        setImportJobs((prev) => [
-          {
-            id: `job-${Date.now()}`,
-            fileName,
-            totalRows: summary.totalRows,
-            acceptedCount: summary.accepted.length,
-            rejectedCount: summary.errors.length,
-            duplicateCount: summary.duplicateCount,
-            importedAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
-          },
-          ...prev,
-        ]);
-
-        return { ...summary, persistenceStatus: 'local-session' };
+        const dbRes = await persistCsvBatchToSupabase({
+          fileName,
+          userId: authUser.id,
+          totalRows: summary.totalRows,
+          rejectedCount: summary.errors.length,
+          validationErrors: summary.errors.map((e) => `Row ${e.rowNumber}: ${e.message}`),
+          accepted: summary.accepted,
+        });
+        if (dbRes.ok) {
+          await reloadObservations();
+          return { ...summary, persistenceStatus: 'supabase' };
+        }
+        return {
+          ...summary,
+          persistenceStatus: 'failed',
+          persistenceError: dbRes.error ?? 'Could not save the import to Supabase.',
+        };
       },
       [
         authUser,
+        adminQueueLoadError,
         isAdmin,
         isConfigured,
+        persistenceMode,
         pendingObservations,
         reloadObservations,
         validGeoNodes,
@@ -665,7 +690,7 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
           return {
             ok: false,
             message:
-              'Synthetic demo observations cannot be entered into the genuine verification queue.',
+              'Synthetic observations are blocked from the live verification queue.',
           };
         }
         const hasValue =
@@ -692,6 +717,20 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
           return { ok: false, message: 'Observation date cannot be in the future.' };
         }
 
+        const geography = validGeoNodes.get(obs.geoSlug);
+        if (!geography || geography.level !== obs.locationLevel) {
+          return { ok: false, message: 'Choose a geography from the live database hierarchy and match its location level.' };
+        }
+
+        if (!isConfigured || !authUser || !isAdmin || persistenceMode !== 'supabase' || adminQueueLoadError) {
+          return {
+            ok: false,
+            message: adminQueueLoadError
+              ? `Live admin data is unavailable: ${adminQueueLoadError}`
+              : 'A live Supabase session with the server-verified admin role is required. Nothing was saved locally.',
+          };
+        }
+
         const record: MarketObservationRecord = {
           ...obs,
           id: `obs-manual-${Date.now()}`,
@@ -700,79 +739,68 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
           isSyntheticDemo: false,
         };
 
-        if (isConfigured && authUser && isAdmin) {
-          const res = await persistCsvBatchToSupabase({
-            fileName: 'manual-admin-entry',
-            userId: authUser.id,
-            totalRows: 1,
-            rejectedCount: 0,
-            validationErrors: [],
-            accepted: [record],
-          });
-          if (!res.ok) {
-            return { ok: false, message: res.error ?? 'Failed saving manual observation.' };
-          }
-          await reloadObservations();
-          return { ok: true, message: 'Observation persisted to Supabase pending verification.' };
+        const res = await persistCsvBatchToSupabase({
+          fileName: 'manual-admin-entry',
+          userId: authUser.id,
+          totalRows: 1,
+          rejectedCount: 0,
+          validationErrors: [],
+          accepted: [record],
+        });
+        if (!res.ok) {
+          return { ok: false, message: res.error ?? 'Failed saving manual observation.' };
         }
-
-        setPendingObservations((prev) => [record, ...prev]);
+        await reloadObservations();
         return {
           ok: true,
-          message: 'Manual observation staged locally (connect Supabase + Admin auth for DB persistence).',
+          message: 'Observation persisted to Supabase pending verification.',
         };
       },
-      [authUser, isAdmin, isConfigured, reloadObservations]
+      [adminQueueLoadError, authUser, isAdmin, isConfigured, persistenceMode, reloadObservations, validGeoNodes]
     );
 
   const approveObservation: MarketObservationsContextValue['approveObservation'] = useCallback(
     async (id) => {
-      if (isConfigured && isAdmin) {
-        const res = await reviewObservationInSupabase(id, true);
-        if (!res.ok) return { ok: false, message: res.error };
-        await reloadObservations();
-        return { ok: true };
+      if (!isConfigured || !authUser || !isAdmin) {
+        return {
+          ok: false,
+          message: 'A live Supabase session with the server-verified admin role is required to approve observations.',
+        };
       }
-
-      setPendingObservations((prev) => {
-        const target = prev.find((item) => item.id === id);
-        if (target) {
-          setVerifiedObservations((curr) => [
-            { ...target, verificationStatus: 'verified' },
-            ...curr,
-          ]);
-        }
-        return prev.filter((item) => item.id !== id);
-      });
+      const res = await reviewObservationInSupabase(id, true);
+      if (!res.ok) return { ok: false, message: res.error };
+      await reloadObservations();
       return { ok: true };
     },
-    [isAdmin, isConfigured, reloadObservations]
+    [authUser, isAdmin, isConfigured, reloadObservations]
   );
 
   const rejectObservation: MarketObservationsContextValue['rejectObservation'] = useCallback(
     async (id) => {
-      if (isConfigured && isAdmin) {
-        const res = await reviewObservationInSupabase(id, false);
-        if (!res.ok) return { ok: false, message: res.error };
-        await reloadObservations();
-        return { ok: true };
+      if (!isConfigured || !authUser || !isAdmin) {
+        return {
+          ok: false,
+          message: 'A live Supabase session with the server-verified admin role is required to review observations.',
+        };
       }
-      setPendingObservations((prev) => prev.filter((item) => item.id !== id));
+      const res = await reviewObservationInSupabase(id, false);
+      if (!res.ok) return { ok: false, message: res.error };
+      await reloadObservations();
       return { ok: true };
     },
-    [isAdmin, isConfigured, reloadObservations]
+    [authUser, isAdmin, isConfigured, reloadObservations]
   );
 
   const value = useMemo<MarketObservationsContextValue>(
     () => ({
       verifiedObservations,
       pendingObservations,
-      demoObservations: KURLA_DEMO_SHOWCASE_OBSERVATIONS,
       importJobs,
+      observationGeoNodes,
       loadingObservations,
       persistenceMode,
-      showDemoShowcase,
-      setShowDemoShowcase,
+      observationLoadError,
+      adminQueueLoadError,
       importCsvObservations,
       submitManualObservation,
       approveObservation,
@@ -783,9 +811,11 @@ function MarketObservationsProvider({ children }: { children: ReactNode }) {
       verifiedObservations,
       pendingObservations,
       importJobs,
+      observationGeoNodes,
       loadingObservations,
       persistenceMode,
-      showDemoShowcase,
+      observationLoadError,
+      adminQueueLoadError,
       importCsvObservations,
       submitManualObservation,
       approveObservation,
@@ -805,9 +835,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
       <AuthProvider>
-        <DemoSessionProvider>
+        <WorkspaceSessionProvider>
           <MarketObservationsProvider>{children}</MarketObservationsProvider>
-        </DemoSessionProvider>
+        </WorkspaceSessionProvider>
       </AuthProvider>
     </ToastProvider>
   );

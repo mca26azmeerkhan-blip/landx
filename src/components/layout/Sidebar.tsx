@@ -2,7 +2,7 @@ import { NavLink } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Lock, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { useAuth } from '@/hooks/useAuth';
-import { useDemoSession } from '@/hooks/useDemoSession';
+import { useWorkspaceSession } from '@/hooks/useWorkspaceSession';
 import { APP_ROUTES, NAV_GROUPS } from '@/services/navigationService';
 import { Badge } from '@/components/common';
 import { RouteIcon } from './RouteIcon';
@@ -20,7 +20,7 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
-  const { user } = useDemoSession();
+  const { user } = useWorkspaceSession();
   const { hasRole } = useAuth();
 
   const navContent = (isMobile: boolean) => (
@@ -89,7 +89,7 @@ export function Sidebar({
               <ul className="space-y-0.5">
                 {items.map((route) => {
                   const locked =
-                    (route.id === 'owner-portal' && !hasRole('owner') && !hasRole('admin')) ||
+                    (route.id === 'owner-portal' && !hasRole('owner') && !hasRole('builder') && !hasRole('admin')) ||
                     (route.id === 'builder-portal' && !hasRole('builder') && !hasRole('admin')) ||
                     (route.id === 'admin-dashboard' && !hasRole('admin'));
                   return (

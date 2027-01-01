@@ -10,9 +10,9 @@ import {
 } from '@/lib/timeSeries';
 import { DATA_SOURCES_CATALOG } from '@/services/dataSourcesCatalog';
 import {
-  KURLA_DEMO_SHOWCASE_OBSERVATIONS,
   KURLA_GEO_HIERARCHY,
 } from '@/services/kurlaData';
+import { KURLA_DEMO_SHOWCASE_OBSERVATIONS } from './fixtures/kurlaDemoObservations';
 
 describe('Kurla CSV observation importer', () => {
   const validGeoNodes = new Map(

@@ -52,7 +52,7 @@ export function InvestmentIntelligencePage() {
               Insufficient Verified Observations — Intelligence Scores Not Manufactured
             </p>
             <p className="text-text-secondary leading-relaxed">
-              LANDX explicitly refuses to generate opportunity or risk scores from synthetic demo records. Once verified Kurla &amp; MMR observations are approved in the Admin observation pipeline, scores will compute per category with full factor contributions.
+              LANDX does not generate opportunity or risk scores until verified Kurla and MMR observations are approved in the Admin data pipeline. Scores will then compute per category with full factor contributions.
             </p>
           </div>
         </CardContent>

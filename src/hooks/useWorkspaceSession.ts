@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import type { UserRoleContext } from '@/types/auth';
 import type { NotificationItem } from '@/types/ui';
 
-export interface DemoSessionContextValue {
+export interface WorkspaceSessionContextValue {
   user: UserRoleContext;
   watchlistPropertyIds: string[];
   watchlistLocalitySlugs: string[];
@@ -16,12 +16,12 @@ export interface DemoSessionContextValue {
   markAllNotificationsRead: () => void;
 }
 
-export const DemoSessionContext = createContext<DemoSessionContextValue | null>(null);
+export const WorkspaceSessionContext = createContext<WorkspaceSessionContextValue | null>(null);
 
-export function useDemoSession(): DemoSessionContextValue {
-  const ctx = useContext(DemoSessionContext);
+export function useWorkspaceSession(): WorkspaceSessionContextValue {
+  const ctx = useContext(WorkspaceSessionContext);
   if (!ctx) {
-    throw new Error('useDemoSession must be used within a DemoSessionProvider.');
+    throw new Error('useWorkspaceSession must be used within a WorkspaceSessionProvider.');
   }
   return ctx;
 }

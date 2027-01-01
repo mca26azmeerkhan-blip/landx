@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { HardHat, Layers } from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { ExternalLink, HardHat, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import {
@@ -10,180 +11,264 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  DataTable,
+  ErrorState,
   Input,
   SectionHeader,
-  type DataTableColumn,
+  Select,
 } from '@/components/common';
 import { RoleBoundaryBanner } from '@/components/investment/RoleBoundaryBanner';
 import { ProjectDirectoryPanel } from '@/components/marketplace/ProjectDirectoryPanel';
+import {
+  fetchOwnBuilderProjectSubmissions,
+  fetchProjectGeoOptions,
+  submitBuilderProject,
+  type BuilderProjectSubmissionRecord,
+  type ProjectGeoOption,
+} from '@/services/projectModerationService';
+import type { PropertyCategory } from '@/types/market';
 
-interface BuilderModuleRow {
-  module: string;
-  dataScope: string;
-  accessRule: string;
-  status: string;
-}
-
-const BUILDER_WORKFLOW_ROWS: BuilderModuleRow[] = [
-  {
-    module: 'Company Registration & MahaRERA Profile',
-    dataScope: 'seller_role_requests + projects_buildings + rera_registration_no',
-    accessRule: 'Private corporate docs restricted to company owner & admin',
-    status: 'RLS Enforced',
-  },
-  {
-    module: 'Project Inventory & Unit Matrix',
-    dataScope: 'properties linked via project_id (carpet area normalized)',
-    accessRule: 'Public visibility only after admin verification approval',
-    status: 'RLS Enforced',
-  },
-  {
-    module: 'Kurla Pilot Public Project Directory',
-    dataScope: 'Kurla East & Kurla West verified landmark registry',
-    accessRule: 'Unverified without MahaRERA certificate proof',
-    status: 'Live Directory',
-  },
-];
+const STATUS_LABELS: Record<string, string> = {
+  pending: 'Awaiting admin review',
+  verified: 'Verified and published',
+  rejected: 'Needs correction',
+  unverified: 'Awaiting evidence',
+};
 
 export function BuilderPortalPage() {
   const { isConfigured, authUser, hasRole, builderRequestStatus, requestSellerRole } = useAuth();
   const { pushToast } = useToast();
-
   const isVerifiedBuilder = hasRole('builder') || hasRole('admin');
+
   const [companyName, setCompanyName] = useState('');
   const [reraNo, setReraNo] = useState('');
   const [evidenceNotes, setEvidenceNotes] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingRoleRequest, setSubmittingRoleRequest] = useState(false);
 
-  const handleRequestBuilder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    const res = await requestSellerRole({
+  const [geographies, setGeographies] = useState<ProjectGeoOption[]>([]);
+  const [submissions, setSubmissions] = useState<BuilderProjectSubmissionRecord[]>([]);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [loadingData, setLoadingData] = useState(false);
+  const [savingProject, setSavingProject] = useState(false);
+  const [projectName, setProjectName] = useState('');
+  const [developerName, setDeveloperName] = useState('');
+  const [geographyId, setGeographyId] = useState('');
+  const [category, setCategory] = useState<PropertyCategory>('Residential');
+  const [projectReraNo, setProjectReraNo] = useState('');
+  const [evidenceUrl, setEvidenceUrl] = useState('');
+  const [projectEvidenceNote, setProjectEvidenceNote] = useState('');
+
+  const loadBuilderData = useCallback(async () => {
+    if (!authUser || !isVerifiedBuilder) return;
+    setLoadingData(true);
+    setDataError(null);
+    const [geoResult, projectResult] = await Promise.all([
+      fetchProjectGeoOptions(),
+      fetchOwnBuilderProjectSubmissions(authUser.id),
+    ]);
+    setLoadingData(false);
+    if (!geoResult.ok || !projectResult.ok) {
+      setDataError(geoResult.error ?? projectResult.error ?? 'Could not load the live builder workspace.');
+      return;
+    }
+    setGeographies(geoResult.geographies.filter((geo) => geo.slug !== 'mmr'));
+    setSubmissions(projectResult.projects);
+    setGeographyId((current) => current || geoResult.geographies.find((geo) => geo.slug === 'kurla-east')?.id || geoResult.geographies[0]?.id || '');
+  }, [authUser, isVerifiedBuilder]);
+
+  useEffect(() => {
+    void loadBuilderData();
+  }, [loadBuilderData]);
+
+  const handleRequestBuilder = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!isConfigured || !authUser) return;
+    setSubmittingRoleRequest(true);
+    const result = await requestSellerRole({
       requestedRole: 'builder',
       organizationName: companyName,
       reraRegistrationNo: reraNo,
       evidenceNotes,
     });
-    setSubmitting(false);
+    setSubmittingRoleRequest(false);
     pushToast({
-      title: res.ok ? 'Builder verification submitted' : 'Submission failed',
-      description: res.message,
-      variant: res.ok ? 'success' : 'error',
+      title: result.ok ? 'Builder verification submitted' : 'Submission failed',
+      description: result.message,
+      variant: result.ok ? 'success' : 'error',
     });
   };
 
-  const columns: DataTableColumn<BuilderModuleRow>[] = [
-    { key: 'module', header: 'Builder Module', render: (r) => <span className="font-medium">{r.module}</span> },
-    { key: 'scope', header: 'Relational Scope', render: (r) => <code className="text-xs text-info">{r.dataScope}</code> },
-    { key: 'access', header: 'Security Boundary', render: (r) => <span className="text-text-secondary">{r.accessRule}</span> },
-    { key: 'status', header: 'Readiness', align: 'right', render: (r) => <Badge variant="neutral">{r.status}</Badge> },
-  ];
+  const handleProjectSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!authUser) return;
+    setSavingProject(true);
+    const result = await submitBuilderProject({
+      userId: authUser.id,
+      geographyId,
+      name: projectName,
+      developerName,
+      category,
+      reraRegistrationNo: projectReraNo,
+      evidenceUrl,
+      evidenceNote: projectEvidenceNote,
+    });
+    setSavingProject(false);
+    pushToast({ title: result.ok ? 'Project submitted' : 'Could not submit project', description: result.message, variant: result.ok ? 'success' : 'error' });
+    if (result.ok) {
+      setProjectName('');
+      setProjectReraNo('');
+      setEvidenceUrl('');
+      setProjectEvidenceNote('');
+      await loadBuilderData();
+    }
+  };
 
   return (
     <div className="space-y-6">
       <SectionHeader
         title="Builder Portal"
-        subtitle="Developer company verification, MahaRERA project registration, unit inventory, and Kurla pilot directory."
+        subtitle="Submit source-backed projects, track admin verification, and publish verified developments to the live directory."
       />
 
       <RoleBoundaryBanner
         requiredRole="Builder / Developer (Admin-Verified)"
         currentRole={isVerifiedBuilder ? 'builder' : 'buyer_investor'}
-        explanation="Developer entities must submit company registration and MahaRERA compliance documents for admin verification before project units appear on the public marketplace."
+        explanation="New builder accounts begin with buyer access. An admin must verify the company before project submissions can enter the review queue."
       />
 
       {!isVerifiedBuilder ? (
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Request Builder / Developer Verification</CardTitle>
+              <CardTitle>Request Builder Verification</CardTitle>
               <CardDescription>
-                Current status: <Badge variant="warning">{builderRequestStatus}</Badge>
+                Current status: <Badge variant="warning">{builderRequestStatus}</Badge>. Builder access is reviewed by an admin.
               </CardDescription>
             </div>
             <HardHat className="h-4 w-4 text-warning" aria-hidden="true" />
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleRequestBuilder} className="space-y-3 max-w-xl">
+            <form onSubmit={handleRequestBuilder} className="max-w-xl space-y-3">
               <Input
-                label="Developer Legal Entity Name"
-                placeholder="e.g., Kurla Urban Developers Pvt. Ltd."
+                label="Developer legal entity"
+                placeholder="Registered company or partnership name"
                 value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
+                onChange={(event) => setCompanyName(event.target.value)}
                 required
               />
               <Input
-                label="MahaRERA Registration Number (Optional at intake)"
-                placeholder="e.g., P518000..."
+                label="MahaRERA registration number (if applicable)"
+                placeholder="P518…"
                 value={reraNo}
-                onChange={(e) => setReraNo(e.target.value)}
+                onChange={(event) => setReraNo(event.target.value)}
               />
               <Input
-                label="Compliance & Authorized Signatory Notes"
+                label="Evidence for company verification"
                 value={evidenceNotes}
-                onChange={(e) => setEvidenceNotes(e.target.value)}
+                onChange={(event) => setEvidenceNotes(event.target.value)}
+                hint="Name the official company and authorization records the admin should check."
                 required
               />
-              <Button
-                type="submit"
-                variant="primary"
-                loading={submitting}
-                disabled={!isConfigured || !authUser || builderRequestStatus === 'pending'}
-              >
-                {builderRequestStatus === 'pending'
-                  ? 'Builder Verification Pending Admin Review'
-                  : 'Submit Builder Verification Request'}
+              <Button type="submit" variant="primary" loading={submittingRoleRequest} disabled={!isConfigured || !authUser || builderRequestStatus === 'pending'}>
+                {builderRequestStatus === 'pending' ? 'Verification request is pending' : 'Request builder access'}
               </Button>
             </form>
           </CardContent>
         </Card>
-      ) : null}
+      ) : (
+        <>
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Submit a project</CardTitle>
+                <CardDescription>Submissions are private to you and admins until the evidence is reviewed. Verified projects publish to the live directory.</CardDescription>
+              </div>
+              <Plus className="h-4 w-4 text-positive" aria-hidden="true" />
+            </CardHeader>
+            <CardContent>
+              {!isConfigured || !authUser ? (
+                <p className="rounded-lg border border-warning/30 bg-warning/5 p-3 text-xs text-warning">Sign in to the connected Supabase project to submit a live project.</p>
+              ) : dataError ? (
+                <ErrorState title="Builder workspace could not load" message={dataError} onRetry={() => void loadBuilderData()} />
+              ) : (
+                <form onSubmit={handleProjectSubmit} className="grid gap-3 md:grid-cols-2">
+                  <Input label="Project / development name" value={projectName} onChange={(event) => setProjectName(event.target.value)} required />
+                  <Input label="Developer legal entity" value={developerName} onChange={(event) => setDeveloperName(event.target.value)} required />
+                  <Select
+                    label="Area"
+                    value={geographyId}
+                    onChange={(event) => setGeographyId(event.target.value)}
+                    options={geographies.map((geo) => ({ value: geo.id, label: geo.name }))}
+                    disabled={loadingData || geographies.length === 0}
+                  />
+                  <Select
+                    label="Asset type"
+                    value={category}
+                    onChange={(event) => setCategory(event.target.value as PropertyCategory)}
+                    options={[
+                      { value: 'Residential', label: 'Residential' },
+                      { value: 'Commercial', label: 'Commercial' },
+                      { value: 'Land', label: 'Land / plot' },
+                    ]}
+                  />
+                  <Input label="MahaRERA number (if applicable)" value={projectReraNo} onChange={(event) => setProjectReraNo(event.target.value)} />
+                  <Input label="Official evidence URL" type="url" value={evidenceUrl} onChange={(event) => setEvidenceUrl(event.target.value)} hint="HTTPS link to MahaRERA or another authoritative project record." required />
+                  <div className="md:col-span-2">
+                    <Input label="What the source confirms" value={projectEvidenceNote} onChange={(event) => setProjectEvidenceNote(event.target.value)} hint="For example: registration, promoter, project name, and location match." required />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 md:col-span-2">
+                    <p className="max-w-2xl text-[11px] text-text-muted">This submits project identity only. Unit prices and registered sale observations are separate data and do not get inferred from project registration.</p>
+                    <Button type="submit" variant="primary" loading={savingProject} disabled={loadingData || geographies.length === 0}>
+                      Submit for admin review
+                    </Button>
+                  </div>
+                </form>
+              )}
+              <div className="mt-3 border-t border-border pt-3 text-xs">
+                <Link to="/owner" className="font-medium text-info hover:underline">Manage unit and plot listings →</Link>
+                <span className="ml-2 text-text-muted">Listing drafts are reviewed separately from project records.</span>
+              </div>
+            </CardContent>
+          </Card>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Company Verification Checklist</CardTitle>
-            <HardHat className="h-4 w-4 text-warning" aria-hidden="true" />
-          </CardHeader>
-          <CardContent className="text-xs text-text-secondary space-y-1.5">
-            <p>• Legal entity registration &amp; authorized signatory verification</p>
-            <p>• Project-level MahaRERA P518 identifier validation</p>
-            <p>• Private compliance document storage (`property-documents` bucket)</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Unit Inventory Standardization</CardTitle>
-            <Layers className="h-4 w-4 text-positive" aria-hidden="true" />
-          </CardHeader>
-          <CardContent className="text-xs text-text-secondary space-y-1.5">
-            <p>• RERA Carpet Area tracked separately from super built-up claims</p>
-            <p>• Base asking price isolated from verified IGR transaction indices</p>
-            <p>• Dedicated project enquiry routing to verified developer accounts</p>
-          </CardContent>
-        </Card>
-      </div>
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>My project submissions</CardTitle>
+                <CardDescription>Live status from Supabase. Only verified projects appear to the public.</CardDescription>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => void loadBuilderData()} disabled={loadingData}>
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {dataError ? (
+                <ErrorState title="Project submissions could not load" message={dataError} onRetry={() => void loadBuilderData()} />
+              ) : loadingData ? (
+                <p role="status" className="text-xs text-text-secondary">Loading your live project submissions…</p>
+              ) : submissions.length === 0 ? (
+                <p className="rounded-lg border border-border bg-canvas/70 p-3 text-xs text-text-secondary">No project submissions yet. Submit one above to start the builder review pipeline.</p>
+              ) : submissions.map((project) => (
+                <article key={project.id} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border bg-canvas/70 p-3">
+                  <div>
+                    <p className="text-xs font-semibold text-text-primary">{project.name}</p>
+                    <p className="mt-1 text-[11px] text-text-secondary">{project.developerName ?? 'Developer not recorded'} · {project.localityName} · {project.category}</p>
+                    {project.reraRegistrationNo && <p className="mt-1 text-[11px] text-text-muted">MahaRERA: {project.reraRegistrationNo}</p>}
+                    <p className="mt-1 text-[11px] text-text-muted">Submitted {new Date(project.createdAt).toLocaleDateString()}</p>
+                  </div>
+                  <Badge variant={project.verificationStatus === 'verified' ? 'positive' : project.verificationStatus === 'rejected' ? 'negative' : 'warning'}>
+                    {STATUS_LABELS[project.verificationStatus] ?? project.verificationStatus}
+                  </Badge>
+                </article>
+              ))}
+              <a href="https://maharera.mahaonline.gov.in" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] text-info hover:underline">
+                Open MahaRERA source <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </CardContent>
+          </Card>
+        </>
+      )}
 
       <ProjectDirectoryPanel />
-
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Builder Portal Module Architecture</CardTitle>
-            <CardDescription>Relational PostgreSQL migrations &amp; RLS active in supabase/migrations/0003..0009.</CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <DataTable
-            columns={columns}
-            data={BUILDER_WORKFLOW_ROWS}
-            rowKey={(r) => r.module}
-            caption="Builder portal architecture"
-          />
-        </CardContent>
-      </Card>
     </div>
   );
 }

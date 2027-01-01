@@ -70,16 +70,16 @@ export const DATA_SOURCES_CATALOG: DataSourceSpec[] = [
   {
     code: 'NHB_RESIDEX',
     name: 'NHB RESIDEX Housing Price Index',
-    category: 'Lender Assessment & Market Survey Index',
+    category: 'Quarterly Residential Market Benchmark',
     officialUrl: 'https://residex.nhbonline.org.in',
     availableData:
-      'Dual quarterly indices: HPI@Assessment Prices (bank/HFC valuation records) and HPI@Market Prices (under-construction developer/broker surveys), plus select micro-zone tables.',
-    geographicCoverage: '50 Indian cities including Mumbai micro-markets.',
-    accessMethod: 'Public web tables & downloadable historical CSV/XLS spreadsheets.',
-    apiAvailability: 'Web table downloads; no supported real-time JSON API.',
+      'Quarterly HPI@Assessment Prices, HPI@Market Prices for under-construction homes, and city-level carpet-area price exports where published.',
+    geographicCoverage: 'NHB RESIDEX city series, including Mumbai and multiple MMR cities; the city dashboard is not a Kurla-locality feed.',
+    accessMethod: 'Official dashboard tables and quarterly export/download controls; an operator must fetch and stage the published extract.',
+    apiAvailability: 'No supported public real-time API or automatic LANDX connector is configured.',
     licenseRestrictions: 'Public institutional publication by National Housing Bank with source attribution.',
     updateFrequency: 'Quarterly (Base updated to FY 2024–25 with linking factors).',
-    limitations: 'Covers residential apartments only and operates at quarterly macro/micro-zone lag rather than street/building granularity.',
+    limitations: 'Residential city benchmarks only. HPI points are not ₹/sq ft, and published city values cannot be presented as Kurla or plot prices.',
     integrationStatus: 'Manual CSV Ready',
   },
   {

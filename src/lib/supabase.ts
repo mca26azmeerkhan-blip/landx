@@ -60,7 +60,7 @@ export function getBackendAvailability(): BackendAvailability {
       hostPreview: null,
       keySource: null,
       statusMessage:
-        'Supabase is not configured with a valid public URL and key. Offline Demo Showcase Mode is active; database writes require live Supabase Auth.',
+        'Supabase is not configured with a valid project URL and public key. Live database reads and writes are unavailable until configuration is fixed.',
       warnings: env.configWarnings,
     };
   }

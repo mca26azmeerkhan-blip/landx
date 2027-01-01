@@ -12,6 +12,12 @@ export type LocationLevel =
   | 'building_project'
   | 'parcel';
 
+export interface ObservationGeoOption {
+  slug: string;
+  name: string;
+  level: LocationLevel;
+}
+
 export type TimeRangeKey = '1Y' | '3Y' | '5Y' | 'MAX';
 
 export interface GeoHierarchyNode {
@@ -125,6 +131,6 @@ export interface CsvImportSummary {
   accepted: MarketObservationRecord[];
   errors: CsvImportValidationError[];
   duplicateCount: number;
-  persistenceStatus?: 'supabase' | 'local-session' | 'failed';
+  persistenceStatus?: 'supabase' | 'not-imported' | 'failed';
   persistenceError?: string;
 }

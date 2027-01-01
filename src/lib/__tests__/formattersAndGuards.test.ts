@@ -102,7 +102,7 @@ describe('supabase readiness and route registry', () => {
   it('never pretends backend enquiry writes succeeded', () => {
     const res = submitEnquiryAttempt('demo-kurla-01');
     expect(res.ok).toBe(false);
-    expect(res.message).toContain('never pretends enquiries were saved');
+    expect(res.message).toContain('live Supabase connection and authenticated account are required');
   });
 
   it('registers all 16 primary application routes', () => {

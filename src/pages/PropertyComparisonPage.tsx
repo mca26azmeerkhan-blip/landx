@@ -3,9 +3,8 @@ import { BookmarkCheck, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { formatArea, formatAreaBasis, formatInr } from '@/lib/formatters';
 import { useAuth } from '@/hooks/useAuth';
-import { useDemoSession } from '@/hooks/useDemoSession';
+import { useWorkspaceSession } from '@/hooks/useWorkspaceSession';
 import { useToast } from '@/hooks/useToast';
-import { DEMO_LISTINGS } from '@/services/demoData';
 import { fetchPublishedPropertiesFromDb } from '@/services/marketplaceDbService';
 import {
   fetchSavedComparisonsInDb,
@@ -24,11 +23,10 @@ import {
   Input,
   SectionHeader,
 } from '@/components/common';
-import { DemoNoticeBanner } from '@/components/investment/DemoNoticeBanner';
 
 export function PropertyComparisonPage() {
   const { isConfigured, authUser } = useAuth();
-  const { comparePropertyIds, toggleCompareProperty } = useDemoSession();
+  const { comparePropertyIds, toggleCompareProperty } = useWorkspaceSession();
   const { pushToast } = useToast();
 
   const [dbListings, setDbListings] = useState<PropertyListing[]>([]);
@@ -46,8 +44,7 @@ export function PropertyComparisonPage() {
     }
   }, [authUser, isConfigured]);
 
-  const combinedPool = [...dbListings, ...DEMO_LISTINGS];
-  const compared = combinedPool.filter((item) => comparePropertyIds.includes(item.id));
+  const compared = dbListings.filter((item) => comparePropertyIds.includes(item.id));
 
   const handleSaveComparison = async () => {
     if (!isConfigured || !authUser) {
@@ -85,8 +82,6 @@ export function PropertyComparisonPage() {
           </Link>
         }
       />
-
-      {compared.some((p) => p.isSyntheticDemo) ? <DemoNoticeBanner /> : null}
 
       {compared.length === 0 ? (
         <EmptyState
@@ -172,7 +167,7 @@ export function PropertyComparisonPage() {
                       return (
                         <td key={p.id} className="p-3.5 tabular-nums-strict">
                           {grossYield !== null ? (
-                            `${grossYield.toFixed(2)}%${p.isSyntheticDemo ? ' (Demo)' : ''}`
+                            `${grossYield.toFixed(2)}%`
                           ) : (
                             <Badge variant="insufficient">Insufficient Data</Badge>
                           )}
@@ -188,9 +183,7 @@ export function PropertyComparisonPage() {
                           <Badge variant={p.verificationStatus === 'verified' ? 'positive' : 'warning'}>
                             {p.verificationStatus}
                           </Badge>
-                          <Badge variant={p.isSyntheticDemo ? 'demo' : 'info'}>
-                            {p.isSyntheticDemo ? 'DEMO' : 'LIVE DB'}
-                          </Badge>
+                          <Badge variant="info">LIVE DB</Badge>
                         </div>
                       </td>
                     ))}

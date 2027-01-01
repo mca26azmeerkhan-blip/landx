@@ -1,8 +1,12 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
 import { formatInr } from '@/lib/formatters';
-import { useDemoSession } from '@/hooks/useDemoSession';
-import { DEMO_LISTINGS, DEMO_LOCALITIES } from '@/services/demoData';
+import { useWorkspaceSession } from '@/hooks/useWorkspaceSession';
+import { useAuth } from '@/hooks/useAuth';
+import { getLocalityProfiles } from '@/services/marketService';
+import { fetchPublishedPropertiesFromDb } from '@/services/marketplaceDbService';
+import { DEFAULT_PROPERTY_FILTERS, type PropertyListing } from '@/types/property';
 import {
   Badge,
   Button,
@@ -21,12 +25,26 @@ export function WatchlistPage() {
     watchlistPropertyIds,
     toggleWatchLocality,
     toggleWatchProperty,
-  } = useDemoSession();
+  } = useWorkspaceSession();
+  const { isConfigured } = useAuth();
+  const [publishedListings, setPublishedListings] = useState<PropertyListing[]>([]);
 
-  const watchedLocalities = DEMO_LOCALITIES.filter((loc) =>
+  useEffect(() => {
+    if (!isConfigured) {
+      setPublishedListings([]);
+      return;
+    }
+    let active = true;
+    void fetchPublishedPropertiesFromDb(DEFAULT_PROPERTY_FILTERS).then((result) => {
+      if (active) setPublishedListings(result.ok ? result.listings : []);
+    });
+    return () => { active = false; };
+  }, [isConfigured]);
+
+  const watchedLocalities = getLocalityProfiles().data.filter((loc) =>
     watchlistLocalitySlugs.includes(loc.slug)
   );
-  const watchedProperties = DEMO_LISTINGS.filter((prop) =>
+  const watchedProperties = publishedListings.filter((prop) =>
     watchlistPropertyIds.includes(prop.id)
   );
 
@@ -34,8 +52,8 @@ export function WatchlistPage() {
     <div className="space-y-6">
       <SectionHeader
         title="Watchlist"
-        subtitle="Track Kurla East, Kurla West, MMR localities, and showcase properties."
-        actions={<Badge variant="info">Session Memory</Badge>}
+        subtitle="Track supported localities and save published database listings for later review."
+        actions={<Badge variant={isConfigured ? 'info' : 'warning'}>{isConfigured ? 'Account Workspace' : 'Supabase Not Configured'}</Badge>}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -89,7 +107,7 @@ export function WatchlistPage() {
           <CardHeader>
             <div>
               <CardTitle>Saved Properties ({watchedProperties.length})</CardTitle>
-              <CardDescription>Showcase properties saved during this session.</CardDescription>
+              <CardDescription>Published listings saved to your workspace.</CardDescription>
             </div>
           </CardHeader>
           <CardContent>

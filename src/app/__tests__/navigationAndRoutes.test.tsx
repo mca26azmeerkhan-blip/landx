@@ -25,7 +25,6 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     { path: '/localities/kurla-east', heading: /Kurla East — Locality Intelligence/i },
     { path: '/localities/kurla-west', heading: /Kurla West — Locality Intelligence/i },
     { path: '/marketplace', heading: /Property Marketplace/i },
-    { path: '/properties/demo-kurla-01', heading: /2 BHK Corner Unit/i },
     { path: '/calculator', heading: /Investment Calculator/i },
     { path: '/compare', heading: /Property Comparison/i },
     { path: '/intelligence', heading: /Investment Intelligence Scanner/i },
@@ -36,7 +35,6 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     { path: '/watchlist', heading: /Watchlist/i },
     { path: '/enquiries', heading: /Enquiries & Site Visits/i },
     { path: '/settings', heading: /Profile & Settings/i },
-    { path: '/admin', heading: /Admin Dashboard — Data Ingestion & Governance/i },
     { path: '/login', heading: /Sign In to LANDX/i },
     { path: '/register', heading: /Create LANDX Account/i },
     { path: '/reset-password', heading: /Password Recovery/i },
@@ -47,9 +45,9 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
   });
 
-  it('shows live observation coverage instead of synthetic market index figures', () => {
+  it('keeps the dashboard honest when Supabase is not configured', () => {
     renderAtRoute('/');
-    expect(screen.getByText('No verified live observations yet')).toBeInTheDocument();
+    expect(screen.getByText(/Connect Supabase to read approved market observations/i)).toBeInTheDocument();
     expect(screen.getByText(/19 urban local bodies/)).toBeInTheDocument();
     expect(screen.queryByText('118.4')).not.toBeInTheDocument();
   });
@@ -59,12 +57,14 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     expect(screen.queryByText(/Demo Unit/)).not.toBeInTheDocument();
   });
 
-  it('keeps demo map pins opt-in', () => {
+  it('does not expose synthetic map pins', () => {
     renderAtRoute('/map');
-    expect(screen.getByRole('button', { name: 'Show demo listings' })).toHaveAttribute(
-      'aria-pressed',
-      'false'
-    );
+    expect(screen.queryByRole('button', { name: 'Show demo listings' })).not.toBeInTheDocument();
+  });
+
+  it('does not resolve removed demo listings as published properties', () => {
+    renderAtRoute('/properties/demo-kurla-01');
+    expect(screen.getByText('Property record not found')).toBeInTheDocument();
   });
 
   it('shows Mumbai and wider MMR references by default and can switch to detailed Kurla places', async () => {
@@ -83,7 +83,7 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     expect(screen.getAllByText('Nehru Nagar').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('returns Kurla East, Kurla West, neighbourhoods, and projects when searching "Kurla"', async () => {
+  it('returns localities and neighbourhoods without unverified projects when searching "Kurla"', async () => {
     const user = userEvent.setup();
     renderAtRoute('/');
     const searchInput = screen.getByLabelText(
@@ -94,7 +94,7 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     expect(within(listbox).getByText('Kurla East')).toBeInTheDocument();
     expect(within(listbox).getByText('Kurla West')).toBeInTheDocument();
     expect(within(listbox).getByText('Nehru Nagar')).toBeInTheDocument();
-    expect(within(listbox).getByText('Equinox Business Park')).toBeInTheDocument();
+    expect(within(listbox).queryByText(/Equinox Business Park/)).not.toBeInTheDocument();
   });
 
   it('finds MMR urban areas from the global search', async () => {
@@ -109,49 +109,30 @@ describe('LANDX 16 routes and Kurla East / Kurla West Pilot workflows', () => {
     expect(within(listbox).getByText(/market data may be unavailable/i)).toBeInTheDocument();
   });
 
-  it('honestly shows Insufficient Data for Kurla East until CSV observations are approved or DEMO DATA toggled', async () => {
-    const user = userEvent.setup();
+  it('shows Insufficient Data for Kurla East until live observations are approved', () => {
     renderAtRoute('/localities/kurla-east');
     expect(screen.getByText(/Insufficient Residential data for Kurla East/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Show DEMO DATA' }));
-    expect(screen.getAllByText(/₹17,600\/sq ft/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('3.68%')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show DEMO DATA' })).not.toBeInTheDocument();
   });
 
-  it('supports Kurla East vs Kurla West historical comparison on Market Overview', async () => {
-    const user = userEvent.setup();
+  it('keeps Market Overview comparisons empty without live approved observations', () => {
     renderAtRoute('/market-overview');
     expect(screen.getAllByText('Insufficient Data').length).toBeGreaterThanOrEqual(1);
-
-    await user.click(
-      screen.getByRole('button', { name: 'Preview Segregated DEMO DATA' })
-    );
-    expect(screen.getAllByText(/₹17,600\/sq ft/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/₹21,150\/sq ft/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole('button', { name: 'Preview Segregated DEMO DATA' })).not.toBeInTheDocument();
   });
 
-  it('does not stage fabricated observations from the CSV header template', async () => {
-    const user = userEvent.setup();
+  it('keeps live admin review tools closed until a live Supabase admin session exists', () => {
     renderAtRoute('/admin');
-
-    await user.click(screen.getByRole('button', { name: 'Insert CSV Header' }));
-    expect((screen.getByLabelText(/CSV Content/) as HTMLTextAreaElement).value).toMatch(
-      /^observation_date,/
-    );
-    await user.click(screen.getByRole('button', { name: 'Validate & Stage CSV' }));
-    expect(screen.getByText('CSV import rejected')).toBeInTheDocument();
-    expect(screen.getByText(/No pending observations in queue/i)).toBeInTheDocument();
+    expect(screen.getByText('Live Admin Access Unavailable')).toBeInTheDocument();
+    expect(screen.getByText(/Local preview data cannot be approved or published/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Validate & Stage CSV' })).not.toBeInTheDocument();
   });
 
-  it('filters marketplace listings and handles empty matches cleanly', async () => {
-    const user = userEvent.setup();
+  it('does not substitute demo listings when live marketplace data is unavailable', () => {
     renderAtRoute('/marketplace');
-    const searchInput = screen.getByLabelText('Search listings');
-    await user.type(searchInput, 'NonexistentLocalityXYZ');
-    expect(screen.getByText(/No listings match the current filters/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Reset filters' }));
-    expect(screen.getByText(/Nehru Nagar Redevelopment Vicinity/i)).toBeInTheDocument();
+    expect(screen.getByText(/Supabase connection required/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Nehru Nagar Redevelopment Vicinity/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Search listings')).toBeInTheDocument();
   });
 
   it('updates Investment Calculator yields dynamically when inputs change', async () => {

@@ -75,13 +75,18 @@ export async function fetchPublishedPropertiesFromDb(
       .from('properties')
       .select('*')
       .eq('listing_status', 'published')
+      .eq('verification_status', 'verified')
       .eq('is_synthetic_demo', false)
       .order('updated_at', { ascending: false }),
     client.from('geo_nodes').select('id, slug, name, centroid_lat, centroid_lng'),
   ]);
 
-  if (propsRes.error) {
-    return { ok: false, listings: [], error: propsRes.error.message };
+  if (propsRes.error || geoRes.error) {
+    return {
+      ok: false,
+      listings: [],
+      error: propsRes.error?.message ?? geoRes.error?.message ?? 'Could not load published listing locations.',
+    };
   }
 
   const geoById = new Map((geoRes.data ?? []).map((g) => [g.id, g]));
@@ -205,10 +210,16 @@ export async function fetchPublicProjectsForMap(): Promise<{
   if (!client) return { ok: false, projects: [], error: 'Supabase is not configured.' };
 
   const [projectsRes, geoRes] = await Promise.all([
-    client.from('projects_buildings').select('*'),
+    client.from('projects_buildings').select('*').eq('verification_status', 'verified'),
     client.from('geo_nodes').select('id, slug, name, centroid_lat, centroid_lng'),
   ]);
-  if (projectsRes.error) return { ok: false, projects: [], error: projectsRes.error.message };
+  if (projectsRes.error || geoRes.error) {
+    return {
+      ok: false,
+      projects: [],
+      error: projectsRes.error?.message ?? geoRes.error?.message ?? 'Could not load project locations.',
+    };
+  }
 
   const geoById = new Map((geoRes.data ?? []).map((geo) => [geo.id, geo]));
   const projects = (projectsRes.data ?? []).flatMap((row) => {
@@ -249,7 +260,13 @@ export async function fetchSellerOrAdminListingsFromDb(options: {
     client.from('geo_nodes').select('id, slug, name, centroid_lat, centroid_lng'),
   ]);
 
-  if (propsRes.error) return { ok: false, listings: [], error: propsRes.error.message };
+  if (propsRes.error || geoRes.error) {
+    return {
+      ok: false,
+      listings: [],
+      error: propsRes.error?.message ?? geoRes.error?.message ?? 'Could not load listing locations.',
+    };
+  }
 
   const geoById = new Map((geoRes.data ?? []).map((g) => [g.id, g]));
   const listings: PropertyListing[] = (propsRes.data ?? []).map((row) => {

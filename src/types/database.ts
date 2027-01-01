@@ -170,6 +170,9 @@ export interface Database {
           property_category: 'Residential' | 'Commercial' | 'Land';
           rera_registration_no: string | null;
           rera_verification_url: string | null;
+          source_url: string | null;
+          source_checked_at: string | null;
+          submitted_by: string | null;
           verification_status: 'unverified' | 'pending' | 'verified' | 'rejected';
           verification_evidence_note: string;
           approx_lat: number | null;
@@ -185,6 +188,10 @@ export interface Database {
           developer_name?: string | null;
           property_category: 'Residential' | 'Commercial' | 'Land';
           rera_registration_no?: string | null;
+          rera_verification_url?: string | null;
+          source_url?: string | null;
+          source_checked_at?: string | null;
+          submitted_by?: string | null;
           verification_status?: 'unverified' | 'pending' | 'verified' | 'rejected';
           verification_evidence_note?: string;
           approx_lat?: number | null;
@@ -726,6 +733,16 @@ export interface Database {
         Args: {
           p_observation_id: string;
           p_approve: boolean;
+        };
+        Returns: undefined;
+      };
+      fn_admin_review_project: {
+        Args: {
+          p_project_id: string;
+          p_approve: boolean;
+          p_rera_registration_no?: string | null;
+          p_rera_verification_url?: string | null;
+          p_evidence_note?: string;
         };
         Returns: undefined;
       };

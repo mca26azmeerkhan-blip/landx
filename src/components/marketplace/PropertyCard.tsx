@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Bookmark, GitCompareArrows, MapPin, ShieldCheck } from 'lucide-react';
 import { formatArea, formatInr } from '@/lib/formatters';
-import { useDemoSession } from '@/hooks/useDemoSession';
+import { useWorkspaceSession } from '@/hooks/useWorkspaceSession';
 import { useToast } from '@/hooks/useToast';
 import type { PropertyListing } from '@/types/property';
 import { Badge, Button, Card } from '@/components/common';
@@ -12,7 +12,7 @@ export function PropertyCard({ property }: { property: PropertyListing }) {
     comparePropertyIds,
     toggleWatchProperty,
     toggleCompareProperty,
-  } = useDemoSession();
+  } = useWorkspaceSession();
   const { pushToast } = useToast();
 
   const isSaved = watchlistPropertyIds.includes(property.id);

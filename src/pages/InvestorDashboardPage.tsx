@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Bookmark, Calculator, GitCompareArrows, MessageSquareText, Sparkles } from 'lucide-react';
-import { useDemoSession } from '@/hooks/useDemoSession';
+import { useWorkspaceSession } from '@/hooks/useWorkspaceSession';
 import {
   Badge,
   Button,
@@ -14,7 +14,7 @@ import {
 } from '@/components/common';
 
 export function InvestorDashboardPage() {
-  const { watchlistPropertyIds, watchlistLocalitySlugs, comparePropertyIds } = useDemoSession();
+  const { watchlistPropertyIds, watchlistLocalitySlugs, comparePropertyIds } = useWorkspaceSession();
 
   return (
     <div className="space-y-6">
@@ -47,7 +47,7 @@ export function InvestorDashboardPage() {
           value={String(watchlistPropertyIds.length)}
           badgeText="SESSION"
           badgeVariant="info"
-          meta="Demo showcase listings in watchlist"
+          meta="Saved published database listings"
         />
         <StatTile
           label="Comparison Tray"

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight, Database, GitCompare, MapPin, ShieldCheck } from 'lucide-react';
+import { ChevronRight, GitCompare, MapPin, ShieldCheck } from 'lucide-react';
 import { formatInr, formatSignedPercent } from '@/lib/formatters';
 import { PRICE_TYPE_LABELS } from '@/lib/marketGuards';
 import { buildSegregatedSeries } from '@/lib/timeSeries';
@@ -24,26 +24,24 @@ import {
   type DataTableColumn,
 } from '@/components/common';
 import { ComparisonHistoryChart } from '@/components/charts/ComparisonHistoryChart';
-import { DemoNoticeBanner } from '@/components/investment/DemoNoticeBanner';
 import { ProjectDirectoryPanel } from '@/components/marketplace/ProjectDirectoryPanel';
 
 export function MarketOverviewPage() {
   const {
     verifiedObservations,
-    demoObservations,
-    showDemoShowcase,
-    setShowDemoShowcase,
+    persistenceMode,
+    observationLoadError,
   } = useMarketObservations();
 
   const [hierarchySearch, setHierarchySearch] = useState('');
   const [category, setCategory] = useState<PropertyCategory>('Residential');
   const [priceType, setPriceType] = useState<PriceType>('transaction');
-  const [metric, setMetric] = useState<'price' | 'rent'>('price');
   const [timeRange, setTimeRange] = useState<TimeRangeKey>('5Y');
+  const activeMetric: 'price' | 'rent' = priceType === 'rental' ? 'rent' : 'price';
 
-  // Strict enforcement: when user toggles Demo Showcase on, isolate exclusively to synthetic_demo; otherwise read verifiedObservations only.
-  const activePriceType: PriceType = showDemoShowcase ? 'synthetic_demo' : priceType;
-  const activePool = showDemoShowcase ? demoObservations : verifiedObservations;
+  // The public market comparison uses only verified live Supabase observations.
+  const activePriceType = priceType;
+  const activePool = verifiedObservations;
 
   const kurlaEastSeries = useMemo(
     () =>
@@ -52,11 +50,11 @@ export function MarketOverviewPage() {
         geoName: 'Kurla East',
         category,
         priceType: activePriceType,
-        metric,
+        metric: activeMetric,
         timeRange,
-        allowSyntheticShowcase: showDemoShowcase,
+        allowSyntheticShowcase: false,
       }),
-    [activePool, activePriceType, category, metric, showDemoShowcase, timeRange]
+    [activePool, activePriceType, activeMetric, category, timeRange]
   );
 
   const kurlaWestSeries = useMemo(
@@ -66,11 +64,11 @@ export function MarketOverviewPage() {
         geoName: 'Kurla West',
         category,
         priceType: activePriceType,
-        metric,
+        metric: activeMetric,
         timeRange,
-        allowSyntheticShowcase: showDemoShowcase,
+        allowSyntheticShowcase: false,
       }),
-    [activePool, activePriceType, category, metric, showDemoShowcase, timeRange]
+    [activePool, activePriceType, activeMetric, category, timeRange]
   );
 
   const filteredGeoNodes = useMemo(() => {
@@ -113,13 +111,13 @@ export function MarketOverviewPage() {
     },
     {
       key: 'latest',
-      header: metric === 'rent' ? `Latest Rent (${category})` : `Latest Rate (${category})`,
+      header: activeMetric === 'rent' ? `Latest Rent (${category})` : `Latest Rate (${category})`,
       align: 'right',
       numeric: true,
       render: (r) =>
         r.series.latestValue !== null ? (
           <span>
-            {formatInr(r.series.latestValue)}/sq ft{metric === 'rent' ? '/mo' : ''}
+            {formatInr(r.series.latestValue)}/sq ft{activeMetric === 'rent' ? '/mo' : ''}
           </span>
         ) : (
           <Badge variant="insufficient">Insufficient Data</Badge>
@@ -146,9 +144,7 @@ export function MarketOverviewPage() {
       align: 'right',
       render: (r) => (
         <div className="inline-flex items-center gap-1.5">
-          <Badge variant={r.series.isSyntheticDemo ? 'demo' : 'info'}>
-            {PRICE_TYPE_LABELS[r.series.priceType]}
-          </Badge>
+          <Badge variant="info">{PRICE_TYPE_LABELS[r.series.priceType]}</Badge>
         </div>
       ),
     },
@@ -171,17 +167,9 @@ export function MarketOverviewPage() {
         subtitle="Searchable Mumbai → BMC L Ward → Kurla East & Kurla West geographical hierarchy, segregated historical comparisons, and project directory."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant={showDemoShowcase ? 'primary' : 'outline'}
-              onClick={() => setShowDemoShowcase(!showDemoShowcase)}
-              leftIcon={<Database className="h-3.5 w-3.5" aria-hidden="true" />}
-            >
-              {showDemoShowcase ? 'Viewing DEMO DATA (Click for Live Only)' : 'Preview Segregated DEMO DATA'}
-            </Button>
             <Link to="/admin">
               <Button size="sm" variant="secondary">
-                Import CSV Data
+                Admin data pipeline
               </Button>
             </Link>
           </div>
@@ -207,29 +195,28 @@ export function MarketOverviewPage() {
         </Link>
       </nav>
 
-      {showDemoShowcase ? (
-        <DemoNoticeBanner
-          title="DEMO DATA Showcase Active — Synthetic Kurla Comparison Series"
-          message="Synthetic demo points are currently displayed for UI chart testing. Toggle back to Live Only at any time; genuine and synthetic records never mix."
-        />
-      ) : (
         <Card className="border-info/35 bg-info/10">
           <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="flex items-start gap-2.5">
               <ShieldCheck className="h-4 w-4 text-info shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <p className="font-semibold text-text-primary">
-                  Verified Observation Mode ({verifiedObservations.length} approved genuine records)
+                  Live market observations ({observationLoadError ? 'unavailable' : verifiedObservations.length})
                 </p>
                 <p className="text-text-secondary">
-                  Missing real-world observations report <strong>Insufficient Data</strong> honestly. Use Admin CSV Import to ingest real observations or toggle Preview Segregated DEMO DATA above.
+                  {observationLoadError
+                    ? 'The live market query failed. Check the Supabase connection before treating the graph as empty.'
+                    : verifiedObservations.length === 0
+                      ? 'Supabase is connected, but there are no approved price observations yet. Admin login does not create data; submit source-backed observations for review. Builder listings and city indexes are separate datasets.'
+                      : 'Only approved source-backed rows appear in these price charts. Builder asking prices and city indexes are kept separate.'}
                 </p>
               </div>
             </div>
-            <Badge variant="info">No Synthetic Mixing</Badge>
+            <Badge variant={observationLoadError ? 'warning' : persistenceMode === 'supabase' ? 'positive' : 'warning'}>
+              {observationLoadError ? 'Query Error' : persistenceMode === 'supabase' ? 'Live Supabase' : 'Database Unavailable'}
+            </Badge>
           </CardContent>
         </Card>
-      )}
 
       {/* Historical Kurla East vs Kurla West Comparison Controls & Chart */}
       <Card>
@@ -258,7 +245,6 @@ export function MarketOverviewPage() {
             />
             <Select
               label="Price / Observation Type"
-              disabled={showDemoShowcase}
               value={activePriceType}
               onChange={(e) => setPriceType(e.target.value as PriceType)}
               options={[
@@ -266,13 +252,12 @@ export function MarketOverviewPage() {
                 { value: 'asking', label: 'Asking Price' },
                 { value: 'rental', label: 'Rental Observation' },
                 { value: 'government_reference', label: 'Govt Reference (e-ASR)' },
-                ...(showDemoShowcase ? [{ value: 'synthetic_demo', label: 'DEMO DATA (Synthetic)' }] : []),
               ]}
             />
             <Select
               label="Chart Metric"
-              value={metric}
-              onChange={(e) => setMetric(e.target.value as 'price' | 'rent')}
+              value={activeMetric}
+              disabled
               options={[
                 { value: 'price', label: 'Capital Rate (₹ / sq ft)' },
                 { value: 'rent', label: 'Monthly Rent (₹ / sq ft / mo)' },
@@ -283,12 +268,17 @@ export function MarketOverviewPage() {
       </Card>
 
       <ComparisonHistoryChart
-        title={`Kurla East vs Kurla West — ${category} (${metric === 'rent' ? 'Rental' : PRICE_TYPE_LABELS[activePriceType]})`}
+        title={`Kurla East vs Kurla West — ${category} (${activeMetric === 'rent' ? 'Rental' : PRICE_TYPE_LABELS[activePriceType]})`}
         subtitle="Compare historical movements across 1Y, 3Y, 5Y, or MAX available observation periods."
         seriesList={[kurlaEastSeries, kurlaWestSeries]}
         timeRange={timeRange}
         onTimeRangeChange={setTimeRange}
-        metricUnit={metric}
+        metricUnit={activeMetric}
+        emptyDescription={observationLoadError
+          ? 'The live market-observation query failed. Retry the database connection; this is not an empty-data result.'
+          : verifiedObservations.length === 0
+            ? 'There are 0 approved real price observations in Supabase. Submit a source-backed CSV in the Admin data pipeline and approve each row. Project listings and RBI/NHB index points do not belong in this transaction chart.'
+            : 'The database has approved observations, but none match this Kurla area, category, observation type, measure, and time range. Change the filters or add evidence-backed records for this segment.'}
       />
 
       <DataTable

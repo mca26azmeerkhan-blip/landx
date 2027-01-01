@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Map as MapLibreMapInstance } from 'maplibre-gl';
 import mapLibreWorkerUrl from '../../../node_modules/maplibre-gl/dist/maplibre-gl-csp-worker.js?url';
 import { Link } from 'react-router-dom';
-import { Box, Compass, Layers, Lock, MapPin, Search } from 'lucide-react';
+import { Box, Compass, Layers, Lock, MapPin, RefreshCw, Search } from 'lucide-react';
 import { getEnvConfigStatus } from '@/lib/env';
 import { formatInr } from '@/lib/formatters';
 import { useMarketObservations } from '@/hooks/useMarketObservations';
@@ -15,25 +15,22 @@ import {
   type PublicMapProject,
 } from '@/services/marketplaceDbService';
 import {
-  KURLA_BUILDING_PROJECTS,
   KURLA_CONNECTIVITY_POIS,
   KURLA_GEO_HIERARCHY,
 } from '@/services/kurlaData';
-import { DEMO_LISTINGS } from '@/services/demoData';
 import { MMR_URBAN_LOCAL_BODIES } from '@/services/mmrCoverage';
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/common';
 
 export interface KurlaMapMarker {
   id: string;
   label: string;
-  kind: 'MMR Urban Local Body' | 'Sub-Locality' | 'Neighbourhood' | 'Project' | 'Published Listing' | 'Demo Listing' | 'Transit / Civic';
+  kind: 'MMR Urban Local Body' | 'Sub-Locality' | 'Neighbourhood' | 'Project' | 'Published Listing' | 'Transit / Civic';
   areaLabel: string;
   subLocalitySlug?: 'kurla-east' | 'kurla-west' | 'kurla';
   lat: number;
   lng: number;
   detail: string;
   sourceUrl?: string;
-  rateLabel?: string;
   postalCode?: string | null;
   listing?: PropertyListing;
   verificationStatus?: string;
@@ -69,18 +66,6 @@ const KURLA_MAP_MARKERS: KurlaMapMarker[] = [
     lng: n.coordinates.lng,
     detail: n.overview,
   })),
-  ...KURLA_BUILDING_PROJECTS.filter((p) => p.verificationStatus === 'verified').map((p) => ({
-    id: `proj-${p.id}`,
-    geoSlug: p.subLocalitySlug,
-    propertyCategory: p.category,
-    label: p.name,
-    kind: 'Project' as const,
-    areaLabel: p.subLocalitySlug === 'kurla-east' ? 'Kurla East' : 'Kurla West',
-    subLocalitySlug: p.subLocalitySlug,
-    lat: p.approxCoords.lat,
-    lng: p.approxCoords.lng,
-    detail: `${p.category} • ${p.roadName} • Verification: ${p.verificationStatus}`,
-  })),
   ...KURLA_CONNECTIVITY_POIS.map((poi) => ({
     id: poi.id,
     geoSlug: poi.subLocalitySlug,
@@ -92,24 +77,6 @@ const KURLA_MAP_MARKERS: KurlaMapMarker[] = [
     lng: poi.approxCoords.lng,
     detail: `${poi.category} • ${poi.notes}`,
   })),
-  ...DEMO_LISTINGS.flatMap((l) => {
-    if (
-      (l.localitySlug !== 'kurla-east' && l.localitySlug !== 'kurla-west') ||
-      l.approximateCoords.lat == null || l.approximateCoords.lng == null
-    ) return [];
-    return [{
-      id: l.id,
-      geoSlug: l.localitySlug,
-      label: l.title,
-      kind: 'Demo Listing' as const,
-      areaLabel: l.localitySlug === 'kurla-east' ? 'Kurla East' : 'Kurla West',
-      subLocalitySlug: l.localitySlug as 'kurla-east' | 'kurla-west',
-      lat: l.approximateCoords.lat,
-      lng: l.approximateCoords.lng,
-      detail: `${l.approxLocationLabel} • ${l.category}`,
-      rateLabel: `${formatInr(l.pricePerSqftInr)}/sq ft (DEMO)`,
-    }];
-  }),
 ];
 
 const CURATED_GEO_SLUGS = new Set([
@@ -135,7 +102,7 @@ export function KurlaMapExplorer({
   const markersRef = useRef<Array<{ remove: () => void }>>([]);
   const is3dRef = useRef(false);
   const env = getEnvConfigStatus();
-  const { showDemoShowcase, setShowDemoShowcase, verifiedObservations } = useMarketObservations();
+  const { verifiedObservations } = useMarketObservations();
   const [selectedMarker, setSelectedMarker] = useState<KurlaMapMarker>(MMR_MAP_MARKERS[0]!);
   const [mapEngineMode, setMapEngineMode] = useState<'loading' | 'maplibre' | 'svg-fallback'>('loading');
   const [mapError, setMapError] = useState<string | null>(null);
@@ -149,11 +116,17 @@ export function KurlaMapExplorer({
   const [liveLocations, setLiveLocations] = useState<PublicMapLocation[]>([]);
   const [liveDataError, setLiveDataError] = useState<string | null>(null);
   const [loadingLiveData, setLoadingLiveData] = useState(false);
+  const [liveDataReloadKey, setLiveDataReloadKey] = useState(0);
 
   useEffect(() => {
-    if (!env.isSupabaseConfigured) return;
+    if (!env.isSupabaseConfigured) {
+      setLoadingLiveData(false);
+      setLiveDataError('Supabase is not configured. Live listings and project records are unavailable.');
+      return;
+    }
     let active = true;
     setLoadingLiveData(true);
+    setLiveDataError(null);
     void Promise.all([
       fetchPublishedPropertiesFromDb(DEFAULT_PROPERTY_FILTERS),
       fetchPublicProjectsForMap(),
@@ -172,7 +145,7 @@ export function KurlaMapExplorer({
       setLoadingLiveData(false);
     });
     return () => { active = false; };
-  }, [env.isSupabaseConfigured]);
+  }, [env.isSupabaseConfigured, liveDataReloadKey]);
 
   const liveMapMarkers = useMemo<KurlaMapMarker[]>(() => [
     ...liveLocations
@@ -226,7 +199,7 @@ export function KurlaMapExplorer({
         marker.lng >= pilotBounds.minLng && marker.lng <= pilotBounds.maxLng
       );
     const divisionMarkers = selectedDivision === 'mmr'
-      ? [...MMR_MAP_MARKERS, ...KURLA_MAP_MARKERS.filter((m) => m.kind !== 'Demo Listing'), ...liveMapMarkers]
+      ? [...MMR_MAP_MARKERS, ...KURLA_MAP_MARKERS, ...liveMapMarkers]
       : [
           ...KURLA_MAP_MARKERS,
           ...liveMapMarkers.filter((marker) => {
@@ -238,7 +211,6 @@ export function KurlaMapExplorer({
         ];
     const q = search.trim().toLowerCase();
     return divisionMarkers.filter((m) => {
-      if (m.kind === 'Demo Listing' && !showDemoShowcase) return false;
       if (selectedDivision === 'kurla-east' && m.subLocalitySlug !== 'kurla-east' && !m.areaLabel.toLowerCase().includes('kurla east') && !m.geoSlug?.includes('kurla-east')) return false;
       if (selectedDivision === 'kurla-west' && m.subLocalitySlug !== 'kurla-west' && !m.areaLabel.toLowerCase().includes('kurla west') && !m.geoSlug?.includes('kurla-west')) return false;
       if (m.listing && intentFilter !== 'all' && m.listing.intent !== intentFilter) return false;
@@ -248,7 +220,7 @@ export function KurlaMapExplorer({
       if (q && !`${m.label} ${m.areaLabel} ${m.detail} ${m.postalCode ?? ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [categoryFilter, intentFilter, layerFilter, liveMapMarkers, search, selectedDivision, showDemoShowcase]);
+  }, [categoryFilter, intentFilter, layerFilter, liveMapMarkers, search, selectedDivision]);
 
   const selectedObservations = useMemo(() => {
     if (!selectedMarker.geoSlug) return [];
@@ -399,9 +371,7 @@ export function KurlaMapExplorer({
       el.className = `h-3.5 w-3.5 rounded-full border-2 border-[#101820] shadow ${
         item.kind === 'Project'
           ? 'bg-[#E5A93C]'
-          : item.kind === 'Demo Listing'
-            ? 'bg-[#E45B62]'
-            : item.kind === 'Published Listing'
+          : item.kind === 'Published Listing'
               ? item.listing?.intent === 'rent' ? 'bg-[#4EA8DE]' : 'bg-[#19B887]'
             : item.kind === 'MMR Urban Local Body'
               ? 'bg-[#19B887]'
@@ -504,18 +474,6 @@ export function KurlaMapExplorer({
               <Box className="h-3.5 w-3.5" aria-hidden="true" />
               {is3d ? '2D view' : '3D view'}
             </button>
-            <button
-              type="button"
-              onClick={() => setShowDemoShowcase(!showDemoShowcase)}
-              aria-pressed={showDemoShowcase}
-              className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
-                showDemoShowcase
-                  ? 'border-warning bg-warning/10 text-warning'
-                  : 'bg-canvas text-text-secondary border-border hover:text-text-primary'
-              }`}
-            >
-              {showDemoShowcase ? 'Hide demo listings' : 'Show demo listings'}
-            </button>
           </div>
         </CardHeader>
 
@@ -549,7 +507,7 @@ export function KurlaMapExplorer({
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap gap-1.5">
-              {(['all', 'MMR Urban Local Body', 'Sub-Locality', 'Neighbourhood', 'Project', 'Published Listing', 'Transit / Civic', 'Demo Listing'] as const).map(
+              {(['all', 'MMR Urban Local Body', 'Sub-Locality', 'Neighbourhood', 'Project', 'Published Listing', 'Transit / Civic'] as const).map(
                 (kind) => (
                   <button
                     key={kind}
@@ -574,9 +532,19 @@ export function KurlaMapExplorer({
           </div>
 
           {liveDataError ? (
-            <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-text-secondary">
-              Live projects or published listings could not be loaded: {liveDataError}
-            </p>
+            <div role="alert" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-text-secondary">
+              <span>Live projects or published listings could not be loaded: {liveDataError}</span>
+              {env.isSupabaseConfigured ? (
+                <button
+                  type="button"
+                  onClick={() => setLiveDataReloadKey((value) => value + 1)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded border border-border-strong px-2.5 py-1.5 text-text-primary hover:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/60"
+                >
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                  Retry live layers
+                </button>
+              ) : null}
+            </div>
           ) : null}
 
           <div
@@ -606,8 +574,6 @@ export function KurlaMapExplorer({
                   const fill =
                     m.kind === 'Project'
                       ? '#E5A93C'
-                      : m.kind === 'Demo Listing'
-                        ? '#E45B62'
                       : m.kind === 'Published Listing'
                         ? (m.listing?.intent === 'rent' ? '#4EA8DE' : '#19B887')
                       : m.kind === 'MMR Urban Local Body' || m.subLocalitySlug === 'kurla-east'
@@ -666,7 +632,7 @@ export function KurlaMapExplorer({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-text-primary truncate">{m.label}</span>
-                  <Badge variant={m.kind === 'Demo Listing' ? 'demo' : 'neutral'}>{m.kind}</Badge>
+                  <Badge variant="neutral">{m.kind}</Badge>
                 </div>
                 <p className="mt-0.5 text-[10px] text-text-muted">
                   {m.listing
@@ -724,7 +690,6 @@ export function KurlaMapExplorer({
 
           <div className="rounded-lg border border-border bg-canvas/70 p-3 space-y-1">
             <p className="text-[11px] text-text-muted">Approved locality market observations</p>
-            {selectedMarker.rateLabel ? <Badge variant="demo">{selectedMarker.rateLabel}</Badge> : null}
             {selectedObservations.length ? (
               <div className="space-y-2 pt-1">
                 {selectedObservations.map((observation) => (
@@ -741,7 +706,7 @@ export function KurlaMapExplorer({
                   </div>
                 ))}
               </div>
-            ) : selectedMarker.rateLabel ? null : (
+            ) : (
               <p className="pt-1 text-text-secondary">
                 No approved rate observations for this exact locality yet. PIN search helps locate listings; it does not combine different neighbourhood rates.
               </p>

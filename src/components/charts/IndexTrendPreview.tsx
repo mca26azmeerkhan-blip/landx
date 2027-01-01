@@ -56,7 +56,6 @@ export function IndexTrendPreview({ indexData }: { indexData: MarketIndexSummary
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <CardTitle>{indexData.title}</CardTitle>
-            {indexData.isSyntheticDemo ? <Badge variant="demo">DEMO DATA</Badge> : null}
           </div>
           <CardDescription>
             {indexData.seriesCode} • {indexData.category} ({indexData.areaBasis}) •{' '}
@@ -92,7 +91,7 @@ export function IndexTrendPreview({ indexData }: { indexData: MarketIndexSummary
           <svg
             viewBox={`0 0 ${width} ${height}`}
             role="img"
-            aria-label={`${indexData.title} quarterly showcase chart`}
+            aria-label={`${indexData.title} quarterly chart`}
             className="w-full h-44 overflow-visible"
           >
             <defs>

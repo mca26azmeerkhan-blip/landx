@@ -1,56 +1,72 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, ExternalLink, MapPin, ShieldAlert } from 'lucide-react';
-import { formatInr } from '@/lib/formatters';
-import { useMarketObservations } from '@/hooks/useMarketObservations';
-import { KURLA_BUILDING_PROJECTS } from '@/services/kurlaData';
-import { DEMO_LISTINGS } from '@/services/demoData';
+import { Building2, ExternalLink, MapPin, ShieldCheck } from 'lucide-react';
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState, ErrorState, Input, Select } from '@/components/common';
+import { fetchVerifiedProjectDirectory, type ProjectDirectoryRecord } from '@/services/projectModerationService';
 import type { PropertyCategory } from '@/types/market';
-import {
-  Badge,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  EmptyState,
-  Input,
-  Select,
-} from '@/components/common';
 
 export function ProjectDirectoryPanel({
   defaultSubLocality = 'all',
 }: {
   defaultSubLocality?: 'all' | 'kurla-east' | 'kurla-west';
 }) {
-  const { showDemoShowcase } = useMarketObservations();
+  const [projects, setProjects] = useState<ProjectDirectoryRecord[]>([]);
   const [search, setSearch] = useState('');
-  const [subLocality, setSubLocality] = useState<'all' | 'kurla-east' | 'kurla-west'>(
-    defaultSubLocality
-  );
+  const [subLocality, setSubLocality] = useState<'all' | 'kurla-east' | 'kurla-west'>(defaultSubLocality);
   const [category, setCategory] = useState<'all' | PropertyCategory>('all');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const projects = KURLA_BUILDING_PROJECTS.filter((proj) => {
-    if (subLocality !== 'all' && proj.subLocalitySlug !== subLocality) return false;
-    if (category !== 'all' && proj.category !== category) return false;
-    const q = search.trim().toLowerCase();
-    if (q) {
-      const hay = `${proj.name} ${proj.roadName} ${proj.neighbourhoodName} ${proj.developerName ?? ''}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+  const loadProjects = useCallback(async () => {
+    setLoading(true);
+    const result = await fetchVerifiedProjectDirectory();
+    setLoading(false);
+    if (!result.ok) {
+      setError(result.error ?? 'Could not load verified projects from Supabase.');
+      return;
     }
-    return true;
-  });
+    setError(null);
+    setProjects(result.projects);
+  }, []);
+
+  useEffect(() => {
+    void loadProjects();
+  }, [loadProjects]);
+
+  const localityOptions = useMemo(() => {
+    const options = new Map<string, string>([
+      ['kurla-east', 'Kurla East'],
+      ['kurla-west', 'Kurla West'],
+    ]);
+    for (const project of projects) options.set(project.localitySlug, project.localityName);
+    return [
+      { value: 'all', label: 'All MMR areas' },
+      ...[...options.entries()].filter(([slug]) => slug).map(([value, label]) => ({ value, label })),
+    ];
+  }, [projects]);
+
+  const filteredProjects = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return projects.filter((project) => {
+      if (subLocality !== 'all' && project.localitySlug !== subLocality) return false;
+      if (category !== 'all' && project.category !== category) return false;
+      if (!query) return true;
+      return `${project.name} ${project.localityName} ${project.developerName ?? ''} ${project.reraRegistrationNo ?? ''}`
+        .toLowerCase()
+        .includes(query);
+    });
+  }, [category, projects, search, subLocality]);
 
   return (
     <Card id="projects">
       <CardHeader>
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <CardTitle>Kurla Building &amp; Project Directory</CardTitle>
-            <Badge variant="neutral">Verified Spatial References Only</Badge>
+            <CardTitle>Verified Project Directory</CardTitle>
+            <Badge variant="positive">Live Supabase Data</Badge>
           </div>
           <CardDescription>
-            Public project and complex directory. Buildings are never marked verified without attached MahaRERA or title evidence.
+            Only projects with an admin-verified evidence link appear here. Builder submissions stay private until approved.
           </CardDescription>
         </div>
         <Building2 className="h-4 w-4 text-info" aria-hidden="true" />
@@ -59,130 +75,89 @@ export function ProjectDirectoryPanel({
       <CardContent className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Input
-            label="Search buildings / roads"
-            placeholder="Equinox, Kohinoor, Phoenix, LBS Marg…"
+            label="Search verified projects"
+            placeholder="Project, developer, locality, RERA…"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
           />
           <Select
             label="Kurla Division"
             value={subLocality}
-            onChange={(e) =>
-              setSubLocality(e.target.value as 'all' | 'kurla-east' | 'kurla-west')
-            }
-            options={[
-              { value: 'all', label: 'Kurla East & Kurla West' },
-              { value: 'kurla-east', label: 'Kurla East' },
-              { value: 'kurla-west', label: 'Kurla West' },
-            ]}
+            onChange={(event) => setSubLocality(event.target.value as 'all' | 'kurla-east' | 'kurla-west')}
+            options={localityOptions}
           />
           <Select
             label="Category"
             value={category}
-            onChange={(e) => setCategory(e.target.value as 'all' | PropertyCategory)}
+            onChange={(event) => setCategory(event.target.value as 'all' | PropertyCategory)}
             options={[
               { value: 'all', label: 'All Categories' },
               { value: 'Residential', label: 'Residential' },
               { value: 'Commercial', label: 'Commercial' },
-              { value: 'Land', label: 'Land' },
+              { value: 'Land', label: 'Land / Plot' },
             ]}
           />
         </div>
 
-        {projects.length === 0 ? (
+        {loading ? (
+          <p role="status" className="text-xs text-text-secondary">Loading verified project records…</p>
+        ) : error ? (
+          <ErrorState title="Live project directory unavailable" message={error} onRetry={() => void loadProjects()} />
+        ) : filteredProjects.length === 0 ? (
           <EmptyState
             compact
-            title="No project matched your filter"
-            description="Adjust the division or search filter. LANDX never invents unverified building names."
+            icon={<ShieldCheck className="h-5 w-5 text-info" aria-hidden="true" />}
+            title={projects.length === 0 ? 'No verified project records yet' : 'No project matches this filter'}
+            description={projects.length === 0
+              ? 'The live database has no admin-approved projects. Submit a real project through the Builder Portal and verify its official evidence in Admin Dashboard; unreviewed reference entries are not shown as verified.'
+              : 'Change the search or filters to see other verified projects.'}
           />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {projects.map((proj) => {
-              const relatedDemoListings = showDemoShowcase
-                ? DEMO_LISTINGS.filter((l) => l.projectId === proj.id)
-                : [];
-
+            {filteredProjects.map((project) => {
+              const specs = project.specs;
               return (
-                <div
-                  key={proj.id}
-                  className="rounded-lg border border-border bg-canvas/75 p-4 space-y-3 flex flex-col justify-between"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h3 className="text-sm font-semibold text-text-primary">{proj.name}</h3>
-                        <p className="mt-0.5 text-[11px] text-text-secondary flex items-center gap-1">
-                          <MapPin className="h-3 w-3 text-positive shrink-0" aria-hidden="true" />
-                          <span>
-                            {proj.roadName} •{' '}
-                            {proj.subLocalitySlug === 'kurla-east' ? 'Kurla East' : 'Kurla West'}
-                          </span>
-                        </p>
-                      </div>
-                      <Badge variant={proj.verificationStatus === 'pending' ? 'warning' : 'neutral'}>
-                        {proj.verificationStatus}
-                      </Badge>
-                    </div>
-
-                    <div className="flex flex-wrap gap-1.5">
-                      <Badge variant="info">{proj.category}</Badge>
-                      <Badge variant="neutral">{proj.specs.developmentType}</Badge>
-                    </div>
-
-                    <div className="text-xs text-text-secondary space-y-1">
-                      <p>
-                        <strong className="text-text-primary">Developer / Entity:</strong>{' '}
-                        {proj.developerName ?? 'Public Reference'}
-                      </p>
-                      <p>
-                        <strong className="text-text-primary">Occupancy:</strong>{' '}
-                        {proj.specs.occupancyStatus}
-                      </p>
-                      <p>
-                        <strong className="text-text-primary">MahaRERA:</strong>{' '}
-                        {proj.reraNumber ?? 'Not attached — verify directly on MahaRERA'}
+                <article key={project.id} className="rounded-lg border border-border bg-canvas/75 p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-text-primary">{project.name}</h3>
+                      <p className="mt-1 text-[11px] text-text-secondary inline-flex items-center gap-1">
+                        <MapPin className="h-3 w-3 text-positive" aria-hidden="true" />
+                        {project.localityName}
                       </p>
                     </div>
-
-                    <div className="flex items-start gap-2 rounded border border-border bg-panel p-2.5 text-[11px] text-text-muted">
-                      <ShieldAlert className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5" aria-hidden="true" />
-                      <span>{proj.verificationEvidenceNote}</span>
-                    </div>
+                    <Badge variant="positive">Verified</Badge>
                   </div>
-
-                  <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs">
-                    {relatedDemoListings.length > 0 ? (
-                      <Link
-                        to={`/properties/${relatedDemoListings[0]!.id}`}
-                        className="inline-flex items-center gap-1.5 text-info hover:underline"
-                      >
-                        <span>
-                          {relatedDemoListings.length} Demo Unit (
-                          {formatInr(relatedDemoListings[0]!.askingPriceInr, true)})
-                        </span>
-                        <Badge variant="demo">DEMO</Badge>
-                      </Link>
-                    ) : (
-                      <span className="text-[11px] text-text-muted">
-                        Asking / Rental Units: Insufficient Data
-                      </span>
-                    )}
-
-                    <a
-                      href={proj.reraPortalUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] text-text-secondary hover:text-text-primary"
-                    >
-                      <span>MahaRERA Portal</span>
-                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                    </a>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge variant="info">{project.category}</Badge>
+                    {typeof specs.developmentType === 'string' && <Badge variant="neutral">{specs.developmentType}</Badge>}
                   </div>
-                </div>
+                  <div className="space-y-1 text-xs text-text-secondary">
+                    <p><strong className="text-text-primary">Developer:</strong> {project.developerName ?? 'Not recorded'}</p>
+                    <p><strong className="text-text-primary">MahaRERA:</strong> {project.reraRegistrationNo ?? 'Not applicable / not supplied'}</p>
+                    {typeof specs.occupancyStatus === 'string' && <p><strong className="text-text-primary">Status:</strong> {specs.occupancyStatus}</p>}
+                  </div>
+                  {project.verificationEvidenceNote && (
+                    <p className="rounded border border-border bg-panel p-2.5 text-[11px] text-text-muted">{project.verificationEvidenceNote}</p>
+                  )}
+                  <div className="flex items-center justify-between gap-2 border-t border-border pt-2 text-[11px]">
+                    <span className="text-text-muted">Project record · live database</span>
+                    {project.sourceUrl || project.reraVerificationUrl ? (
+                      <a href={project.sourceUrl ?? project.reraVerificationUrl ?? undefined} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-info hover:underline">
+                        Official source <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    ) : <span className="text-text-muted">No public evidence link</span>}
+                  </div>
+                </article>
               );
             })}
           </div>
         )}
+
+        <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-3 text-xs">
+          <span className="text-text-muted">{loading || error ? '—' : filteredProjects.length} verified project(s) in this view</span>
+          <Link to="/builder" className="font-medium text-info hover:underline">Submit a project for review →</Link>
+        </div>
       </CardContent>
     </Card>
   );

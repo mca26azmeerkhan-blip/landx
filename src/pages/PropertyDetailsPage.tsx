@@ -5,7 +5,6 @@ import { formatArea, formatAreaBasis, formatInr } from '@/lib/formatters';
 import { getSupabaseClient } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
-import { getPropertyById, submitEnquiryAttempt } from '@/services/listingService';
 import {
   createPrivateDocSignedUrl,
   fetchPropertyImagesAndPrivateDocs,
@@ -30,15 +29,14 @@ import {
   SectionHeader,
   Select,
 } from '@/components/common';
-import { DemoNoticeBanner } from '@/components/investment/DemoNoticeBanner';
 
 export function PropertyDetailsPage() {
   const { id } = useParams();
   const { isConfigured, authUser, profile } = useAuth();
   const { pushToast } = useToast();
 
-  const demoMatch = getPropertyById(id).data;
   const [dbProperty, setDbProperty] = useState<PropertyListing | null>(null);
+  const [loadingListing, setLoadingListing] = useState(isConfigured);
   const [images, setImages] = useState<DbPropertyImage[]>([]);
   const [privateDocs, setPrivateDocs] = useState<DbPropertyDocument[]>([]);
   const [privateDetails, setPrivateDetails] = useState<DbPrivatePropertyDetails | null>(null);
@@ -58,8 +56,13 @@ export function PropertyDetailsPage() {
   }, [authUser?.email, profile?.fullName]);
 
   useEffect(() => {
-    if (!isConfigured || !id || id.startsWith('demo-')) return;
+    if (!isConfigured || !id) {
+      setDbProperty(null);
+      setLoadingListing(false);
+      return;
+    }
     let mounted = true;
+    setLoadingListing(true);
     const client = getSupabaseClient();
     if (!client) return;
 
@@ -67,6 +70,11 @@ export function PropertyDetailsPage() {
       if (!mounted) return;
       const found = res.listings.find((l) => l.id === id) ?? null;
       setDbProperty(found);
+      setLoadingListing(false);
+    }).catch(() => {
+      if (!mounted) return;
+      setDbProperty(null);
+      setLoadingListing(false);
     });
 
     void fetchPropertyImagesAndPrivateDocs(id).then((assets) => {
@@ -81,7 +89,11 @@ export function PropertyDetailsPage() {
     };
   }, [id, isConfigured]);
 
-  const property = dbProperty ?? demoMatch;
+  const property = dbProperty;
+
+  if (loadingListing) {
+    return <EmptyState title="Loading published property" description="Checking the live database for this listing." />;
+  }
 
   if (!property) {
     return (
@@ -115,13 +127,10 @@ export function PropertyDetailsPage() {
 
   const handleEnquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isConfigured || property.isSyntheticDemo) {
-      const res = submitEnquiryAttempt(property.id);
+    if (!isConfigured) {
       pushToast({
-        title: res.ok ? 'Enquiry submitted' : 'Live DB listing & Auth required',
-        description: property.isSyntheticDemo
-          ? 'Enquiries cannot be sent to synthetic DEMO DATA listings.'
-          : res.message,
+        title: 'Live Supabase connection required',
+        description: 'Enquiries can only be sent to a published listing through the connected database.',
         variant: 'warning',
       });
       setEnquiryModalOpen(false);
@@ -194,8 +203,6 @@ export function PropertyDetailsPage() {
         }
       />
 
-      {property.isSyntheticDemo ? <DemoNoticeBanner /> : null}
-
       {images.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {images.map((img) => (
@@ -218,7 +225,7 @@ export function PropertyDetailsPage() {
               <CardDescription>{property.sourceLabel}</CardDescription>
             </div>
             <div className="flex items-center gap-1.5">
-              {property.isSyntheticDemo ? <Badge variant="demo">DEMO DATA</Badge> : <Badge variant="info">LIVE DB</Badge>}
+              <Badge variant="info">LIVE DB</Badge>
               <Badge variant={property.verificationStatus === 'verified' ? 'positive' : 'warning'}>
                 {property.verificationStatus}
               </Badge>
@@ -346,9 +353,7 @@ export function PropertyDetailsPage() {
         onClose={() => setEnquiryModalOpen(false)}
         title="Enquiry & Site Visit Request"
         description={
-          property.isSyntheticDemo
-            ? 'Demo listing — live enquiry writes require a published database property.'
-            : 'Enquiries are stored privately and visible only to you and the listing owner.'
+          'Enquiries are stored privately and visible only to you and the listing owner.'
         }
         footer={
           <>

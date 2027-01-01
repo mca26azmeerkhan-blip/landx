@@ -7,7 +7,7 @@ Because `.env.local` and live Supabase credentials are not present in the reposi
 ## 1. Create Supabase Project & Enable Extensions
 
 1. Create a new project in [Supabase Dashboard](https://supabase.com/dashboard).
-2. Open **SQL Editor** and run the ordered migrations in `supabase/migrations/` from `0001` through `0013` in sequence:
+2. Open **SQL Editor** and run the ordered migrations in `supabase/migrations/` from `0001` through `0016` in sequence:
    1. `supabase/migrations/0001_extensions_and_enums.sql`
    2. `supabase/migrations/0002_geographical_hierarchy_and_kurla_seed.sql`
    3. `supabase/migrations/0003_buildings_projects_and_listings.sql`
@@ -21,17 +21,32 @@ Because `.env.local` and live Supabase credentials are not present in the reposi
    11. `supabase/migrations/0011_rbi_city_hpi_review_queue.sql`
    12. `supabase/migrations/0012_guard_market_observation_source_units.sql`
    13. `supabase/migrations/0013_property_postal_code.sql`
+   14. `supabase/migrations/0014_public_approval_gates_and_project_review.sql`
+   15. `supabase/migrations/0015_builder_project_submissions.sql`
+   16. `supabase/migrations/0016_live_only_and_builder_project_candidates.sql`
 
-For a project that already has migrations `0001`–`0010`, apply `0011` and then
-`0012` and `0013`. If `0011` and `0012` were already applied, apply only
-`0013`. Migration `0011` adds
+For a project that already has migrations `0001`–`0010`, apply `0011` through
+`0016` in order. If `0011` through `0013` were already applied, apply `0014`
+through `0016`; if `0014` and `0015` are already applied, apply only `0016`.
+Migration `0011` adds
 two pending city-level RBI HPI review records (Mumbai and Thane, Q2 FY 2026–27),
 a separate verified HPI view, and an admin-only review RPC. These values are
 index points, not rupee-per-square-foot observations. Migration `0012` prevents
 index and non-price sources from entering the ₹/sq ft table and requires source
 evidence for new market observations. Migration `0013` adds an optional
 six-digit PIN field for property search; PIN codes are postal areas and are not
-treated as precise valuation zones.
+treated as precise valuation zones. Migration `0014` limits public project pins
+to verified project records, public listings to verified non-synthetic published
+records, and adds a server-guarded project review RPC that requires evidence and
+writes an audit log. Apply this migration before using the live admin project
+review queue. Migration `0015` adds private builder project submissions: a
+verified builder or admin may submit a project as pending, read their own
+pending records, and follow review status. Public project discovery remains
+limited to verified records. Apply `0014` before `0015` so the admin review RPC
+and public approval gate are present. Migration `0016` removes rows explicitly
+marked synthetic from the live observation/listing tables and stages 15
+source-linked project candidates as pending admin review; it does not create
+market prices or Marketplace unit listings.
 
 The SQL Editor message **“Success. No rows returned”** is normal after a
 migration or `INSERT` that has no `RETURNING` clause. It does not confirm that
@@ -61,20 +76,28 @@ In **Supabase Dashboard → Authentication → URL Configuration**:
   - `https://landx.mca26-azmeer-khan.workers.dev/reset-password`
 
 If your production hostname changes, update these URLs to match it. LANDX sends
-signup confirmations back to `/login?confirmed=1` and
-password resets to `/reset-password`. If those redirects are not allow-listed,
+signup confirmations back to `/login?confirmed=1` and password resets to
+`/reset-password`. Set `VITE_APP_URL` to the deployed origin in local and
+deployment environment variables so emails generated during local development
+still open the public app on a phone. If that origin is not allow-listed,
 confirmation and reset links may fail to return to the app. Keep email
 confirmation enabled; the login screen can resend a signup confirmation.
 
 In **Authentication → Sign In / Providers → Email**, make sure Email is enabled
 and the confirmation setting matches the flow you want. If signup succeeds but
 no message arrives, check Auth email logs and Spam first. Supabase's default
-hosted sender is a test service; it may only deliver to project team addresses
-and has a low send limit. For regular users, configure a custom SMTP provider in
-**Authentication → SMTP Settings** before relying on signup or password recovery.
-If Auth reports `email rate limit exceeded`, stop retries, wait for the limit to
-reset, and check **Authentication → Users** before creating the account again;
-deleting users does not clear the email sender's rate limit.
+hosted sender is a test service: it is restricted to authorized project-team
+addresses and has a project-wide limit of 2 Auth emails per hour on every plan.
+Password recovery also has a 60-second per-user cooldown. These limits are set by
+Supabase Auth, not the LANDX frontend. For real users, configure a custom SMTP
+provider in **Authentication → SMTP Settings**. See the current
+[Auth rate limits](https://supabase.com/docs/guides/auth/rate-limits) and
+[custom SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp) docs.
+
+If Auth reports `over_email_send_rate_limit` / `email rate limit exceeded`, stop
+retrying; wait for the shared project quota to refill or configure custom SMTP,
+then request one new email. Check **Authentication → Users** before registering
+again; deleting users does not clear the email sender's rate limit.
 
 ---
 

@@ -13,9 +13,32 @@ market-data coverage. The Kurla Pilot switch opens the more detailed public-plac
 view. Each MMR map feature links to its coordinate reference, and OpenStreetMap
 attribution remains visible with the basemap.
 
-Synthetic showcase values are a separate frontend dataset. They are opt-in,
-labelled as demo, and never enter the verified observation view. The map's demo
-listing pins are also hidden until demo listings are explicitly turned on.
+Public market charts and marketplace cards read approved Supabase records only.
+When a query has no records, the page reports insufficient data or an empty
+listing set. Geography references and RBI city-index records remain separately
+labelled and are not treated as Kurla transaction prices.
+
+## Developer project candidates and actual listings
+
+Migration `0016_live_only_and_builder_project_candidates.sql` adds source URLs
+to project records, removes rows explicitly marked synthetic, and stages 15
+project candidates across Kurla, Chembur, Bandra, Andheri, Powai, Jogeshwari,
+Oshiwara, Thane, Kalyan, and Vashi. Each candidate is pending admin review and
+has an official developer source URL. No unit inventory, listing price, rental
+rate, or transaction history is created from a project marketing page.
+
+Review each candidate in **Admin Dashboard → Project & New Development Review**.
+Open its source, cross-check the project identity and locality, confirm its RERA
+registration in the official registry when applicable, and enter a note before
+approving or rejecting it. Approved projects appear in the project directory;
+approval does not create a Marketplace listing.
+
+This is a reviewed source snapshot, not an unattended website crawler. LANDX
+does not periodically fetch or republish developer websites. New actual units
+should enter through an authenticated owner/builder submission with the unit's
+current asking price or rent and area details, then pass the listing review
+queue. Any scheduled website refresh needs a server-side job and a site-by-site
+terms and robots review; that worker is not configured in this deployment.
 
 ## Data that can be collected
 
@@ -24,7 +47,7 @@ listing pins are also hidden until demo listings are explicitly turned on.
 | Ready Reckoner reference rates | Maharashtra IGR e-ASR | Zone / property-class tables; annual revision | `government_reference` only; not treated as a cleared transaction price |
 | Registered sale or lease observations | A licensed transaction/lease feed, or a source-backed eligible submission | Micro-market coverage depends on the actual source; no free daily official locality feed is configured | Separate transaction or rental series after review |
 | Owner / builder asking and rent observations | LANDX authenticated submissions | Arrives when users submit it | Asking and rental series only; not blended into transaction rates |
-| RBI / NHB house-price indices | RBI DBIE / NHB RESIDEX | City or published micro-zone index, quarterly | Separate HPI queue in index points; never entered as ₹/sq ft |
+| RBI / NHB house-price indices | RBI DBIE / NHB RESIDEX | Quarterly city series; no configured Kurla-locality feed | Separate HPI queue in index points; never entered as ₹/sq ft |
 | Streets, public places, and basemap | OpenStreetMap / OpenFreeMap and cited civic references | Geographic reference only | Map display; never used as market-price evidence |
 
 There is no configured public daily API that supplies verified sale prices for
@@ -67,6 +90,11 @@ Examples of allowed source / type pairings:
 They are index points, not prices per square foot. Project registries, map
 sources, and civic GIS references also cannot be used as direct price sources.
 
+NHB RESIDEX offers public quarterly city dashboards and export controls, but
+LANDX has no supported automatic NHB API connection. A source export must be
+downloaded, checked, and staged for review. City-level NHB figures do not create
+Kurla East/West or plot-level prices.
+
 ## How current calculations work
 
 For live series, LANDX reads only non-synthetic rows whose status is `verified`.
@@ -86,11 +114,11 @@ current app does not run a validated forecasting model. RBI city HPI may show a
 city-level direction after its migration is applied and an admin verifies the
 pending source rows; it cannot provide a Kurla or all-MMR per-square-foot price.
 
-## Keeping demo values out
+## Keeping unverified values out
 
 - Never import `synthetic_demo` rows into Supabase.
 - Do not approve a row just because its number looks plausible.
-- Do not copy demo listings, demo chart points, or RBI/NHB index values into
-  `market_observations`.
-- Keep any demo preview explicitly marked and opt-in. A demo chart is not a
-  substitute for verified market coverage.
+- Do not convert project-page marketing prices or RBI/NHB index values into
+  locality `market_observations`.
+- Do not create a property listing from a project directory record. A listing
+  requires a real owner's/builder's unit details and its own admin review.

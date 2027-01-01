@@ -13,7 +13,7 @@ import {
 import { cn } from '@/lib/cn';
 import { getBackendAvailability } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
-import { useDemoSession } from '@/hooks/useDemoSession';
+import { useWorkspaceSession } from '@/hooks/useWorkspaceSession';
 import { useToast } from '@/hooks/useToast';
 import { Badge } from '@/components/common';
 import { SearchCommandBar } from '@/components/forms/SearchCommandBar';
@@ -33,7 +33,7 @@ export function TopBar({ pageTitle, onOpenMobileMenu }: TopBarProps) {
     unreadNotificationsCount,
     markNotificationRead,
     markAllNotificationsRead,
-  } = useDemoSession();
+  } = useWorkspaceSession();
   const backend = getBackendAvailability();
 
   const [notifOpen, setNotifOpen] = useState(false);
@@ -98,7 +98,7 @@ export function TopBar({ pageTitle, onOpenMobileMenu }: TopBarProps) {
             className={cn('h-3.5 w-3.5', backend.isConfigured ? 'text-positive' : 'text-warning')}
             aria-hidden="true"
           />
-          <span>{backend.isConfigured ? 'Supabase Env Ready' : 'Demo Showcase'}</span>
+          <span>{backend.isConfigured ? 'Supabase Connected' : 'Supabase Not Configured'}</span>
         </Link>
 
         {!authUser ? (

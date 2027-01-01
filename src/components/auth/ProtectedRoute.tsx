@@ -40,12 +40,20 @@ export function ProtectedRoute({
         <Card className="border-warning/35 bg-warning/10">
           <CardHeader>
             <div>
-              <CardTitle>{featureName} — Supabase Connection Required for Live Persistence</CardTitle>
+              <CardTitle>
+                {requiredRoles?.includes('admin')
+                  ? 'Live Admin Access Unavailable'
+                  : `${featureName} — Supabase Connection Required for Live Persistence`}
+              </CardTitle>
               <CardDescription>
-                Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (or VITE_SUPABASE_PUBLISHABLE_KEY) in .env.local to authenticate real users and persist database records.
+                {requiredRoles?.includes('admin')
+                  ? 'The admin console only opens with a configured Supabase project and a server-verified admin session. Local preview data cannot be approved or published.'
+                  : 'Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (or VITE_SUPABASE_PUBLISHABLE_KEY) in .env.local to authenticate real users and persist database records.'}
               </CardDescription>
             </div>
-            <Badge variant="warning">Offline Showcase Preview</Badge>
+            <Badge variant="warning">
+              {requiredRoles?.includes('admin') ? 'LIVE AUTH REQUIRED' : 'SUPABASE NOT CONFIGURED'}
+            </Badge>
           </CardHeader>
           <CardContent className="flex flex-wrap items-center gap-2 text-xs">
             <Link to="/settings">
@@ -56,7 +64,7 @@ export function ProtectedRoute({
             </Link>
           </CardContent>
         </Card>
-        {children}
+        {!requiredRoles?.includes('admin') ? children : null}
       </div>
     );
   }

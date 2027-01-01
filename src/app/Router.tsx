@@ -45,7 +45,7 @@ export function AppRouter() {
         <Route
           path="/owner"
           element={
-            <ProtectedRoute requiredRoles={['owner']} featureName="Owner Portal">
+            <ProtectedRoute requiredRoles={['owner', 'builder']} featureName="Seller & Inventory Portal">
               <OwnerPortalPage />
             </ProtectedRoute>
           }

@@ -160,6 +160,7 @@ export function parseMarketObservationCsv(
   const accepted: MarketObservationRecord[] = [];
   const errors: CsvImportValidationError[] = [];
   let duplicateCount = 0;
+  let fileSourceCode: string | null = null;
   const todayIso = getLocalIsoDate();
 
   for (let rowIdx = 1; rowIdx < rawLines.length; rowIdx += 1) {
@@ -284,6 +285,16 @@ export function parseMarketObservationCsv(
       });
       continue;
     }
+
+    if (fileSourceCode && sourceCode !== fileSourceCode) {
+      errors.push({
+        rowNumber: rowIdx + 1,
+        message: `This file already uses ${fileSourceCode}. Split rows by source_code and import one source per file.`,
+        rawRow,
+      });
+      continue;
+    }
+    fileSourceCode ??= sourceCode;
 
     if (notes.trim().length < 12) {
       errors.push({

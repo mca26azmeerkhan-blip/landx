@@ -29,33 +29,57 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  ErrorState,
   SectionHeader,
   StatTile,
   type DataTableColumn,
 } from '@/components/common';
 import { AdminCsvImportPanel } from '@/components/forms/AdminCsvImportPanel';
 import { AdminHpiReviewQueue } from '@/components/forms/AdminHpiReviewQueue';
+import { AdminProjectReviewQueue } from '@/components/forms/AdminProjectReviewQueue';
 import { RoleBoundaryBanner } from '@/components/investment/RoleBoundaryBanner';
 
 export function AdminDashboardPage() {
   const { isConfigured, authUser, hasRole } = useAuth();
-  const { pendingObservations, verifiedObservations, importJobs, persistenceMode } =
+  const {
+    pendingObservations,
+    verifiedObservations,
+    importJobs,
+    persistenceMode,
+    observationLoadError,
+    adminQueueLoadError,
+    reloadObservations,
+  } =
     useMarketObservations();
   const { pushToast } = useToast();
 
   const isAdmin = hasRole('admin');
   const [roleRequests, setRoleRequests] = useState<SellerRoleRequestRecord[]>([]);
   const [reviewListings, setReviewListings] = useState<PropertyListing[]>([]);
+  const [roleQueueError, setRoleQueueError] = useState<string | null>(null);
+  const [listingQueueError, setListingQueueError] = useState<string | null>(null);
+  const [loadingQueues, setLoadingQueues] = useState(false);
 
   const loadGovernanceQueues = useCallback(async () => {
     if (!isConfigured || !authUser || !isAdmin) return;
-    const [reqs, propsRes] = await Promise.all([
-      fetchAllPendingRoleRequests(),
-      fetchSellerOrAdminListingsFromDb({ userId: authUser.id, isAdmin: true }),
-    ]);
-    setRoleRequests(reqs);
-    if (propsRes.ok) {
-      setReviewListings(propsRes.listings);
+    setLoadingQueues(true);
+    setRoleQueueError(null);
+    setListingQueueError(null);
+    try {
+      const [reqs, propsRes] = await Promise.all([
+        fetchAllPendingRoleRequests(),
+        fetchSellerOrAdminListingsFromDb({ userId: authUser.id, isAdmin: true }),
+      ]);
+      setRoleQueueError(reqs.ok ? null : reqs.error ?? 'Could not load role review requests.');
+      if (reqs.ok) setRoleRequests(reqs.requests);
+      setListingQueueError(propsRes.ok ? null : propsRes.error ?? 'Could not load listing review records.');
+      if (propsRes.ok) setReviewListings(propsRes.listings);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not load admin review queues.';
+      setRoleQueueError(message);
+      setListingQueueError(message);
+    } finally {
+      setLoadingQueues(false);
     }
   }, [authUser, isAdmin, isConfigured]);
 
@@ -126,7 +150,11 @@ export function AdminDashboardPage() {
         subtitle="Import CSV market observations, approve verification queues, moderate listings, and audit seller role requests."
         actions={
           <Badge variant={persistenceMode === 'supabase' ? 'positive' : 'warning'}>
-            {persistenceMode === 'supabase' ? 'Supabase DB Persistence' : 'Local Session Preview'}
+            {persistenceMode === 'supabase'
+              ? 'Supabase DB Connected'
+              : persistenceMode === 'unavailable'
+                ? 'Supabase Unavailable'
+                : 'Local Session Only'}
           </Badge>
         }
       />
@@ -137,10 +165,29 @@ export function AdminDashboardPage() {
         explanation="Admin permissions cannot be granted via registration or UI toggles. In live Supabase mode, all approval RPCs enforce auth_has_role('admin') inside PostgreSQL."
       />
 
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Admin workflow</CardTitle>
+            <CardDescription>Only evidence-backed, individually approved records appear as verified market data.</CardDescription>
+          </div>
+          <Badge variant="info">3 STEPS</Badge>
+        </CardHeader>
+        <CardContent className="grid gap-3 text-xs text-text-secondary md:grid-cols-3">
+          <p><strong className="text-text-primary">1. Import</strong><br />Upload a filled CSV for bulk records or use manual entry for one record. Every row must include its source and citation.</p>
+          <p><strong className="text-text-primary">2. Review</strong><br />Check the source, geography, date, property type, area basis, and units against the cited document.</p>
+          <p><strong className="text-text-primary">3. Approve</strong><br />Approve only rows that match the evidence. Rejected or missing data stays out of public market figures.</p>
+          <div className="flex flex-wrap gap-3 md:col-span-3">
+            <a href="#admin-import" className="font-medium text-info hover:underline">Go to data importer ↓</a>
+            <a href="#admin-observation-review" className="font-medium text-info hover:underline">Go to observation review ↓</a>
+          </div>
+        </CardContent>
+      </Card>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatTile
           label="Pending Observations"
-          value={String(pendingObservations.length)}
+          value={observationLoadError || adminQueueLoadError ? '—' : String(pendingObservations.length)}
           badgeText="QUEUE"
           badgeVariant={pendingObservations.length > 0 ? 'warning' : 'neutral'}
           meta="Staged CSV & manual entries awaiting review"
@@ -148,10 +195,10 @@ export function AdminDashboardPage() {
         />
         <StatTile
           label="Verified Observations"
-          value={String(verifiedObservations.length)}
+          value={observationLoadError ? '—' : String(verifiedObservations.length)}
           badgeText="NON-SYNTHETIC"
           badgeVariant="positive"
-          meta="Excluded from synthetic_demo showcase"
+          meta="Admin-approved source-backed observation rows"
           icon={<ShieldCheck className="h-3.5 w-3.5 text-positive" aria-hidden="true" />}
         />
         <StatTile
@@ -164,17 +211,32 @@ export function AdminDashboardPage() {
         />
         <StatTile
           label="CSV Import Jobs"
-          value={String(importJobs.length)}
-          badgeText="PROVENANCE"
+          value={observationLoadError || adminQueueLoadError ? '—' : String(importJobs.length)}
+          badgeText="SUPABASE AUDIT"
           badgeVariant="neutral"
-          meta="Tracked with accepted/rejected row audit"
+          meta="Saved import jobs in Supabase"
           icon={<DatabaseZap className="h-3.5 w-3.5 text-text-secondary" aria-hidden="true" />}
         />
       </div>
 
+      {observationLoadError || adminQueueLoadError ? (
+        <ErrorState
+          title="Market observation review data is not available"
+          message={observationLoadError ?? adminQueueLoadError ?? 'Could not load market observation records.'}
+          onRetry={() => {
+            void reloadObservations();
+            void loadGovernanceQueues();
+          }}
+        />
+      ) : null}
+      {loadingQueues ? (
+        <p role="status" className="text-xs text-text-secondary">Loading live role and listing review queues…</p>
+      ) : null}
+
       {/* Interactive Admin CSV Import & Manual Verification Workflow */}
       <AdminCsvImportPanel />
       <AdminHpiReviewQueue isAdmin={isAdmin} />
+      <AdminProjectReviewQueue isAdmin={isAdmin} />
 
       {/* Live Seller Role Requests & Property Moderation Queues */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -188,7 +250,15 @@ export function AdminDashboardPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-2.5 text-xs">
-            {roleRequests.length === 0 ? (
+            {roleQueueError ? (
+              <ErrorState
+                title="Role review queue could not be loaded"
+                message={roleQueueError}
+                onRetry={() => void loadGovernanceQueues()}
+              />
+            ) : loadingQueues ? (
+              <p role="status" className="text-text-muted">Loading live role requests…</p>
+            ) : roleRequests.length === 0 ? (
               <p className="text-text-muted">
                 No role verification requests queued (requires live Supabase Admin session).
               </p>
@@ -250,7 +320,15 @@ export function AdminDashboardPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-2.5 text-xs">
-            {reviewListings.length === 0 ? (
+            {listingQueueError ? (
+              <ErrorState
+                title="Listing review queue could not be loaded"
+                message={listingQueueError}
+                onRetry={() => void loadGovernanceQueues()}
+              />
+            ) : loadingQueues ? (
+              <p role="status" className="text-text-muted">Loading live listing reviews…</p>
+            ) : reviewListings.length === 0 ? (
               <p className="text-text-muted">
                 No database listings pending review (requires live Supabase Admin session).
               </p>
@@ -302,27 +380,24 @@ export function AdminDashboardPage() {
       </div>
 
       {/* Researched Source Availability Table */}
-      <Card>
-        <CardHeader>
-          <div>
-            <div className="flex items-center gap-2">
-              <CardTitle>Real Estate Data Source Research &amp; Availability Audit</CardTitle>
-              <Globe className="h-4 w-4 text-info" aria-hidden="true" />
-            </div>
-            <CardDescription>
-              Honest assessment of official portals, API availability, licensing constraints, and manual CSV provenance.
-            </CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent>
+      <details className="rounded-terminal border border-border bg-panel shadow-terminal">
+        <summary className="flex cursor-pointer list-none items-center gap-2 p-4 text-sm font-semibold text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/60">
+          <Globe className="h-4 w-4 text-info" aria-hidden="true" />
+          Data source research and licensing notes
+          <span className="ml-auto text-xs font-normal text-text-muted">Open reference</span>
+        </summary>
+        <div className="border-t border-border p-4">
+          <p className="mb-3 text-xs text-text-secondary">
+            Source availability, permitted use, geographic limits, and import eligibility. A source being listed here does not mean its data has been imported.
+          </p>
           <DataTable
             columns={sourceColumns}
             data={DATA_SOURCES_CATALOG}
             rowKey={(r) => r.code}
             caption="Data source availability and licensing audit"
           />
-        </CardContent>
-      </Card>
+        </div>
+      </details>
     </div>
   );
 }

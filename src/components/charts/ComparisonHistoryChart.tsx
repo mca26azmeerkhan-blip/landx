@@ -16,6 +16,7 @@ export interface ComparisonHistoryChartProps {
   timeRange: TimeRangeKey;
   onTimeRangeChange: (next: TimeRangeKey) => void;
   metricUnit: 'price' | 'rent';
+  emptyDescription?: string;
 }
 
 /**
@@ -30,6 +31,7 @@ export function ComparisonHistoryChart({
   timeRange,
   onTimeRangeChange,
   metricUnit,
+  emptyDescription,
 }: ComparisonHistoryChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const nonEmptySeries = seriesList.filter((s) => s.points.length > 0);
@@ -140,7 +142,7 @@ export function ComparisonHistoryChart({
             compact
             icon={<AlertCircle className="h-5 w-5 text-warning" aria-hidden="true" />}
             title="Insufficient Data for Selected Segment & Price Type"
-            description="No verified observations exist for this filter without inventing numbers. Import & approve observations via Admin CSV Importer, or explicitly switch to the segregated DEMO DATA showcase mode."
+            description={emptyDescription ?? 'No verified observations exist for this filter. Import and approve source-backed records through the Admin Dashboard.'}
           />
         ) : (
           <>

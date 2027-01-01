@@ -35,7 +35,7 @@ export function OwnerPortalPage() {
     useAuth();
   const { pushToast } = useToast();
 
-  const isVerifiedOwner = hasRole('owner') || hasRole('admin');
+  const isVerifiedSeller = hasRole('owner') || hasRole('builder') || hasRole('admin');
   const [myListings, setMyListings] = useState<PropertyListing[]>([]);
   const [loadingListings, setLoadingListings] = useState(false);
 
@@ -74,12 +74,12 @@ export function OwnerPortalPage() {
   ];
 
   const loadMyListings = useCallback(async () => {
-    if (!isConfigured || !authUser || !isVerifiedOwner) return;
+    if (!isConfigured || !authUser || !isVerifiedSeller) return;
     setLoadingListings(true);
     const res = await fetchSellerOrAdminListingsFromDb({ userId: authUser.id, isAdmin: false });
     setLoadingListings(false);
     if (res.ok) setMyListings(res.listings);
-  }, [authUser, isConfigured, isVerifiedOwner]);
+  }, [authUser, isConfigured, isVerifiedSeller]);
 
   useEffect(() => {
     void loadMyListings();
@@ -106,7 +106,7 @@ export function OwnerPortalPage() {
     if (!isConfigured || !authUser) {
       pushToast({
         title: 'Live Supabase Auth required',
-        description: 'Connect Supabase in .env.local and sign in as a verified owner.',
+        description: 'Sign in with the connected Supabase account and an approved owner or builder role.',
         variant: 'warning',
       });
       return;
@@ -115,8 +115,8 @@ export function OwnerPortalPage() {
     setSavingDraft(true);
     const res = await createDraftListingWithPrivateDetails({
       sellerUserId: authUser.id,
-      sellerType: 'owner',
-      sellerDisplayName: profile?.fullName || 'Verified Owner',
+      sellerType: hasRole('builder') && !hasRole('owner') ? 'builder' : 'owner',
+      sellerDisplayName: profile?.fullName || (hasRole('builder') ? 'Verified Builder' : 'Verified Owner'),
       geoSlug,
       title,
       intent,
@@ -178,18 +178,18 @@ export function OwnerPortalPage() {
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Owner Portal"
-        subtitle="Submit property drafts, upload private ownership proof, track verification status, and manage listings."
+        title="Owner Portal / Seller Inventory"
+        subtitle="Owners and verified builders can submit listing drafts, attach private evidence, and track admin review."
       />
 
       <RoleBoundaryBanner
-        requiredRole="Property Owner (Admin-Approved)"
-        currentRole={isVerifiedOwner ? 'owner' : 'buyer_investor'}
-        explanation="New accounts start as buyer_investor. Submitting public listings requires admin verification of ownership documents; users cannot approve their own listings."
+        requiredRole="Owner or Builder (Admin-Approved)"
+        currentRole={isVerifiedSeller ? (hasRole('builder') ? 'builder' : 'owner') : 'buyer_investor'}
+        explanation="New accounts start as buyer_investor. Owners and builders must be verified before submitting listings; admins approve them before public visibility."
       />
 
       {/* Owner Role Verification Request (shown when user lacks owner permission) */}
-      {!isVerifiedOwner ? (
+      {!isVerifiedSeller ? (
         <Card>
           <CardHeader>
             <div>
@@ -368,7 +368,7 @@ export function OwnerPortalPage() {
                 type="submit"
                 variant="primary"
                 loading={savingDraft}
-                disabled={!isConfigured || !isVerifiedOwner}
+                disabled={!isConfigured || !isVerifiedSeller}
               >
                 Save Listing Draft
               </Button>
@@ -379,9 +379,9 @@ export function OwnerPortalPage() {
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>My Property Listings &amp; Verification Docs</CardTitle>
+              <CardTitle>My Listings &amp; Verification Documents</CardTitle>
               <CardDescription>
-                Upload property photos (`property-media`), private ownership docs (`property-documents`), edit drafts, or submit for review.
+                Upload property photos and private owner or developer evidence, edit drafts, or submit listings for review.
               </CardDescription>
             </div>
             <FileLock2 className="h-4 w-4 text-info" aria-hidden="true" />

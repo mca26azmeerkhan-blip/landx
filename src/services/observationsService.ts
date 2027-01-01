@@ -1,5 +1,5 @@
 import { getSupabaseClient } from '@/lib/supabase';
-import type { LocationLevel, MarketObservationRecord } from '@/types/kurla';
+import type { LocationLevel, MarketObservationRecord, ObservationGeoOption } from '@/types/kurla';
 import type { ImportJobSummary } from '@/hooks/useMarketObservations';
 
 export interface SupabaseObservationLoadResult {
@@ -7,7 +7,10 @@ export interface SupabaseObservationLoadResult {
   verified: MarketObservationRecord[];
   pending: MarketObservationRecord[];
   importJobs: ImportJobSummary[];
+  geoNodes: ObservationGeoOption[];
   error: string | null;
+  /** Admin-only rows are deliberately separate from public verified data. */
+  adminQueueError: string | null;
 }
 
 export async function loadObservationsFromSupabase(
@@ -15,7 +18,15 @@ export async function loadObservationsFromSupabase(
 ): Promise<SupabaseObservationLoadResult> {
   const client = getSupabaseClient();
   if (!client) {
-    return { connected: false, verified: [], pending: [], importJobs: [], error: null };
+    return {
+      connected: false,
+      verified: [],
+      pending: [],
+      importJobs: [],
+      geoNodes: [],
+      error: null,
+      adminQueueError: null,
+    };
   }
 
   try {
@@ -30,7 +41,9 @@ export async function loadObservationsFromSupabase(
         verified: [],
         pending: [],
         importJobs: [],
+        geoNodes: [],
         error: verifiedRes.error.message,
+        adminQueueError: null,
       };
     }
 
@@ -57,7 +70,9 @@ export async function loadObservationsFromSupabase(
 
     let pending: MarketObservationRecord[] = [];
     let importJobs: ImportJobSummary[] = [];
+    let geoNodes: ObservationGeoOption[] = [];
 
+    let adminQueueError: string | null = null;
     if (isAdmin) {
       const [pendingRes, jobsRes, geoRes, srcRes] = await Promise.all([
         client
@@ -66,58 +81,74 @@ export async function loadObservationsFromSupabase(
           .eq('verification_status', 'pending')
           .order('created_at', { ascending: false }),
         client.from('data_import_jobs').select('*').order('created_at', { ascending: false }),
-        client.from('geo_nodes').select('id, slug, name'),
+        client.from('geo_nodes').select('id, slug, name, level'),
         client.from('price_sources').select('id, code, name'),
       ]);
 
-      const geoMap = new Map((geoRes.data ?? []).map((g) => [g.id, g]));
-      const srcMap = new Map((srcRes.data ?? []).map((s) => [s.id, s]));
+      const queueError = pendingRes.error ?? jobsRes.error ?? geoRes.error ?? srcRes.error;
+      if (!geoRes.error) {
+        geoNodes = (geoRes.data ?? []).map((row) => ({
+          slug: row.slug,
+          name: row.name,
+          level: row.level as LocationLevel,
+        }));
+      }
+      if (queueError) {
+        // An unavailable queue must never be presented as an empty queue.
+        adminQueueError = queueError.message;
+      } else {
+        const geoMap = new Map((geoRes.data ?? []).map((g) => [g.id, g]));
+        const srcMap = new Map((srcRes.data ?? []).map((s) => [s.id, s]));
 
-      pending = (pendingRes.data ?? []).map((row) => {
-        const g = geoMap.get(row.geo_node_id);
-        const s = srcMap.get(row.source_id);
-        return {
-          id: row.id,
-          geoSlug: g?.slug ?? 'unknown',
-          geoName: g?.name ?? 'Unknown Node',
-          projectId: row.project_id ?? undefined,
-          sourceCode: s?.code ?? 'UNKNOWN',
-          sourceName: s?.name ?? 'Unknown Source',
-          observationDate: row.observation_date,
-          collectionDate: row.collection_date,
-          locationLevel: row.location_level as LocationLevel,
-          category: row.property_category,
-          priceType: row.price_type,
-          areaBasis: row.area_basis,
-          pricePerSqftInr: row.price_per_sqft_inr,
-          monthlyRentPerSqftInr: row.monthly_rent_per_sqft_inr,
-          sampleCount: row.sample_count,
-          verificationStatus: row.verification_status,
-          confidence: row.confidence_level,
-          isSyntheticDemo: row.is_synthetic_demo,
-          notes: row.notes ?? undefined,
-        };
-      });
+        pending = (pendingRes.data ?? []).map((row) => {
+          const g = geoMap.get(row.geo_node_id);
+          const s = srcMap.get(row.source_id);
+          return {
+            id: row.id,
+            geoSlug: g?.slug ?? 'unknown',
+            geoName: g?.name ?? 'Unknown Node',
+            projectId: row.project_id ?? undefined,
+            sourceCode: s?.code ?? 'UNKNOWN',
+            sourceName: s?.name ?? 'Unknown Source',
+            observationDate: row.observation_date,
+            collectionDate: row.collection_date,
+            locationLevel: row.location_level as LocationLevel,
+            category: row.property_category,
+            priceType: row.price_type,
+            areaBasis: row.area_basis,
+            pricePerSqftInr: row.price_per_sqft_inr,
+            monthlyRentPerSqftInr: row.monthly_rent_per_sqft_inr,
+            sampleCount: row.sample_count,
+            verificationStatus: row.verification_status,
+            confidence: row.confidence_level,
+            isSyntheticDemo: row.is_synthetic_demo,
+            notes: row.notes ?? undefined,
+          };
+        });
 
-      importJobs = (jobsRes.data ?? []).map((j) => ({
-        id: j.id,
-        fileName: j.file_name,
-        totalRows: j.total_rows,
-        acceptedCount: j.accepted_rows,
-        rejectedCount: j.rejected_rows,
-        duplicateCount: 0,
-        importedAt: j.created_at.slice(0, 19).replace('T', ' '),
-      }));
+        importJobs = (jobsRes.data ?? []).map((j) => ({
+          id: j.id,
+          fileName: j.file_name,
+          totalRows: j.total_rows,
+          acceptedCount: j.accepted_rows,
+          rejectedCount: j.rejected_rows,
+          duplicateCount: 0,
+          importedAt: j.created_at.slice(0, 19).replace('T', ' '),
+          persistenceStatus: 'supabase',
+        }));
+      }
     }
 
-    return { connected: true, verified, pending, importJobs, error: null };
+    return { connected: true, verified, pending, importJobs, geoNodes, error: null, adminQueueError };
   } catch (err) {
     return {
       connected: false,
       verified: [],
       pending: [],
       importJobs: [],
+      geoNodes: [],
       error: err instanceof Error ? err.message : 'Failed loading market observations.',
+      adminQueueError: null,
     };
   }
 }
@@ -232,11 +263,18 @@ export async function reviewObservationInSupabase(
   const client = getSupabaseClient();
   if (!client) return { ok: false, error: 'Supabase not configured.' };
 
-  const { error } = await client.rpc('fn_admin_review_observation', {
-    p_observation_id: observationId,
-    p_approve: approve,
-  });
+  try {
+    const { error } = await client.rpc('fn_admin_review_observation', {
+      p_observation_id: observationId,
+      p_approve: approve,
+    });
 
-  if (error) return { ok: false, error: error.message };
-  return { ok: true };
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Could not complete the live observation review request.',
+    };
+  }
 }

@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Building2, Compass, Layers, MapPin, Search, X } from 'lucide-react';
 import { formatInr } from '@/lib/formatters';
-import { DEMO_LISTINGS, DEMO_LOCALITIES } from '@/services/demoData';
-import { KURLA_BUILDING_PROJECTS, KURLA_GEO_HIERARCHY, KURLA_VERIFIED_ROADS } from '@/services/kurlaData';
+import { KURLA_GEO_HIERARCHY, KURLA_VERIFIED_ROADS } from '@/services/kurlaData';
 import { APP_ROUTES } from '@/services/navigationService';
 import { MMR_URBAN_LOCAL_BODIES } from '@/services/mmrCoverage';
+import { fetchPublishedPropertiesFromDb } from '@/services/marketplaceDbService';
+import { fetchVerifiedProjectDirectory, type ProjectDirectoryRecord } from '@/services/projectModerationService';
+import { DEFAULT_PROPERTY_FILTERS, type PropertyListing } from '@/types/property';
 import { Badge } from '@/components/common';
 
 interface SearchResultItem {
@@ -14,15 +16,29 @@ interface SearchResultItem {
   sublabel: string;
   kind: 'Sub-Locality' | 'Neighbourhood' | 'Road' | 'Project' | 'Listing' | 'Locality' | 'Route';
   to: string;
-  isDemo?: boolean;
 }
 
 export function SearchCommandBar() {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
+  const [liveListings, setLiveListings] = useState<PropertyListing[]>([]);
+  const [verifiedProjects, setVerifiedProjects] = useState<ProjectDirectoryRecord[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      fetchPublishedPropertiesFromDb(DEFAULT_PROPERTY_FILTERS),
+      fetchVerifiedProjectDirectory(),
+    ]).then(([listingsResult, projectsResult]) => {
+      if (!active) return;
+      setLiveListings(listingsResult.ok ? listingsResult.listings : []);
+      setVerifiedProjects(projectsResult.ok ? projectsResult.projects : []);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -73,13 +89,6 @@ export function SearchCommandBar() {
           to: '/localities/kurla-west',
         },
         {
-          id: 'quick-proj',
-          label: 'Equinox Business Park',
-          sublabel: 'Kurla West • Commercial Project Directory',
-          kind: 'Project',
-          to: '/localities/kurla-west#projects',
-        },
-        {
           id: 'quick-overview',
           label: 'Market Overview (Kurla East vs West)',
           sublabel: 'Searchable hierarchy & historical comparison',
@@ -125,32 +134,14 @@ export function SearchCommandBar() {
       to: `/localities/${road.subLocalitySlug}`,
     }));
 
-    const projectHits: SearchResultItem[] = KURLA_BUILDING_PROJECTS.filter(
-      (proj) =>
-        proj.name.toLowerCase().includes(q) ||
-        proj.roadName.toLowerCase().includes(q) ||
-        proj.neighbourhoodName.toLowerCase().includes(q) ||
-        q.includes('kurla')
-    ).map((proj) => ({
-      id: `proj-${proj.id}`,
-      label: proj.name,
-      sublabel: `${proj.category} • ${proj.roadName} (${proj.subLocalitySlug === 'kurla-east' ? 'Kurla East' : 'Kurla West'})`,
+    const projectHits: SearchResultItem[] = verifiedProjects.filter(
+      (project) => `${project.name} ${project.localityName} ${project.developerName ?? ''}`.toLowerCase().includes(q)
+    ).map((project) => ({
+      id: `proj-${project.id}`,
+      label: project.name,
+      sublabel: `${project.category} • ${project.localityName} • Admin verified`,
       kind: 'Project',
-      to: `/localities/${proj.subLocalitySlug}#projects`,
-    }));
-
-    const otherLocalityHits: SearchResultItem[] = DEMO_LOCALITIES.filter(
-      (loc) =>
-        loc.slug !== 'kurla-east' &&
-        loc.slug !== 'kurla-west' &&
-        (loc.name.toLowerCase().includes(q) || loc.region.toLowerCase().includes(q))
-    ).map((loc) => ({
-      id: `mmr-loc-${loc.slug}`,
-      label: loc.name,
-      sublabel: `${loc.region} • MMR Locality`,
-      kind: 'Locality',
-      to: `/localities/${loc.slug}`,
-      isDemo: true,
+      to: '/market-overview#projects',
     }));
 
     const mmrAreaHits: SearchResultItem[] = MMR_URBAN_LOCAL_BODIES.filter(
@@ -163,7 +154,7 @@ export function SearchCommandBar() {
       to: '/#mmr-coverage',
     }));
 
-    const listingHits: SearchResultItem[] = DEMO_LISTINGS.filter(
+    const listingHits: SearchResultItem[] = liveListings.filter(
       (prop) =>
         prop.title.toLowerCase().includes(q) ||
         prop.localityName.toLowerCase().includes(q) ||
@@ -175,7 +166,6 @@ export function SearchCommandBar() {
       sublabel: `${prop.localityName} • ${prop.category} • ${formatInr(prop.askingPriceInr, true)}`,
       kind: 'Listing',
       to: `/properties/${prop.id}`,
-      isDemo: prop.isSyntheticDemo,
     }));
 
     const routeHits: SearchResultItem[] = APP_ROUTES.filter(
@@ -194,10 +184,9 @@ export function SearchCommandBar() {
       ...listingHits.slice(0, 3),
       ...roadHits.slice(0, 2),
       ...mmrAreaHits.slice(0, 4),
-      ...otherLocalityHits.slice(0, 2),
       ...routeHits.slice(0, 2),
     ].slice(0, 14);
-  }, [query]);
+  }, [liveListings, query, verifiedProjects]);
 
   const handleSelect = (to: string) => {
     setOpen(false);
@@ -246,7 +235,7 @@ export function SearchCommandBar() {
         >
           <div className="flex items-center justify-between border-b border-border px-3 py-2 text-[11px] text-text-muted">
             <span>Kurla &amp; MMR Hierarchy Search</span>
-            <Badge variant="info">Verified Geo + Demo</Badge>
+            <Badge variant="info">Live Database + Public Geography</Badge>
           </div>
           {results.length === 0 ? (
             <div className="px-4 py-6 text-center text-xs text-text-secondary">
@@ -274,7 +263,6 @@ export function SearchCommandBar() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <p className="text-xs font-medium text-text-primary truncate">{item.label}</p>
-                          {item.isDemo ? <Badge variant="demo">DEMO</Badge> : null}
                         </div>
                         <p className="text-[11px] text-text-muted truncate">{item.sublabel}</p>
                       </div>

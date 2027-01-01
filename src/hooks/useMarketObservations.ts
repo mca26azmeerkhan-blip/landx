@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { CsvImportSummary, MarketObservationRecord } from '@/types/kurla';
+import type { CsvImportSummary, MarketObservationRecord, ObservationGeoOption } from '@/types/kurla';
 
 export interface ImportJobSummary {
   id: string;
@@ -9,17 +9,18 @@ export interface ImportJobSummary {
   rejectedCount: number;
   duplicateCount: number;
   importedAt: string;
+  persistenceStatus: 'supabase';
 }
 
 export interface MarketObservationsContextValue {
   verifiedObservations: MarketObservationRecord[];
   pendingObservations: MarketObservationRecord[];
-  demoObservations: MarketObservationRecord[];
   importJobs: ImportJobSummary[];
+  observationGeoNodes: ObservationGeoOption[];
   loadingObservations: boolean;
-  persistenceMode: 'supabase' | 'local-session';
-  showDemoShowcase: boolean;
-  setShowDemoShowcase: (value: boolean) => void;
+  persistenceMode: 'supabase' | 'local-session' | 'unavailable';
+  observationLoadError: string | null;
+  adminQueueLoadError: string | null;
   importCsvObservations: (csvText: string, fileName: string) => Promise<CsvImportSummary>;
   submitManualObservation: (
     obs: Omit<MarketObservationRecord, 'id' | 'collectionDate' | 'verificationStatus' | 'isSyntheticDemo'>

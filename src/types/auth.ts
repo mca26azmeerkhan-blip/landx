@@ -11,7 +11,6 @@ export interface UserRoleContext {
   ownerApproval: RoleApprovalStatus;
   builderApproval: RoleApprovalStatus;
   isAuthenticated: boolean;
-  isDemoSession: boolean;
 }
 
 export interface RoleDefinition {
